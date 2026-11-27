@@ -22,8 +22,26 @@ public static class SplashAssetProvider
     private const string RawBase =
         "https://raw.githubusercontent.com/HelloWRC/MoreSplashScreen/master/MoreSplashScreen/Assets/";
 
-    private const string JsDelivrBase =
-        "https://cdn.jsdelivr.net/gh/HelloWRC/MoreSplashScreen@master/MoreSplashScreen/Assets/";
+    /// <summary>
+    /// 素材下载源，按顺序尝试。学校或校园网环境通常无法直连 GitHub，
+    /// 因此除官方 raw 外还准备了多个公共镜像（jsDelivr 的多个 CDN、gitmirror、ghproxy 等）。
+    /// </summary>
+    private static readonly string[] Sources =
+    [
+        RawBase,
+        "https://gcore.jsdelivr.net/gh/HelloWRC/MoreSplashScreen@master/MoreSplashScreen/Assets/",
+        "https://fastly.jsdelivr.net/gh/HelloWRC/MoreSplashScreen@master/MoreSplashScreen/Assets/",
+        "https://cdn.jsdelivr.net/gh/HelloWRC/MoreSplashScreen@master/MoreSplashScreen/Assets/",
+        "https://raw.gitmirror.com/HelloWRC/MoreSplashScreen/master/MoreSplashScreen/Assets/",
+        "https://ghfast.top/https://raw.githubusercontent.com/HelloWRC/MoreSplashScreen/master/MoreSplashScreen/Assets/",
+        "https://ghproxy.net/https://raw.githubusercontent.com/HelloWRC/MoreSplashScreen/master/MoreSplashScreen/Assets/",
+        "https://cdn.statically.io/gh/HelloWRC/MoreSplashScreen/master/MoreSplashScreen/Assets/"
+    ];
+
+    /// <summary>
+    /// 单个下载源的最长等待时间。源较多时不能让某个不可达的源占满整体超时。
+    /// </summary>
+    private static readonly TimeSpan SourceTimeout = TimeSpan.FromSeconds(4);
 
     private static readonly HttpClient Http = new()
     {
@@ -77,7 +95,8 @@ public static class SplashAssetProvider
     }
 
     /// <summary>
-    /// 确保素材可用：优先使用缓存，否则在允许的情况下从原版仓库下载（GitHub raw，失败后回退 jsDelivr）。
+    /// 确保素材可用：优先使用缓存，否则在允许的情况下依次尝试各个下载源（GitHub raw 及其镜像），
+    /// 校验通过后写入缓存。
     /// </summary>
     /// <returns>可用的素材路径；不可用时返回 <see langword="null"/>。</returns>
     public static async Task<string?> EnsureAsync(SplashAsset asset, bool allowDownload,
@@ -118,11 +137,13 @@ public static class SplashAssetProvider
                 return cached;
             }
 
-            foreach (var baseUrl in new[] { RawBase, JsDelivrBase })
+            foreach (var baseUrl in Sources)
             {
                 try
                 {
-                    var bytes = await Http.GetByteArrayAsync(baseUrl + asset.RelativePath, timeoutCts.Token);
+                    using var sourceCts = CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token);
+                    sourceCts.CancelAfter(SourceTimeout);
+                    var bytes = await Http.GetByteArrayAsync(baseUrl + asset.RelativePath, sourceCts.Token);
                     if (!string.Equals(ComputeHash(bytes), asset.Sha256, StringComparison.OrdinalIgnoreCase))
                     {
                         continue;
