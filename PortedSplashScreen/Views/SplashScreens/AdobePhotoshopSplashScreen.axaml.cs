@@ -175,7 +175,7 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
 
         if (UseNativePlayback)
         {
-            _nativeOverlay = NativeVideoOverlay.TryCreate(this, SplashImageControl, path, ffmpeg,
+            _nativeOverlay = NativeVideoOverlayHost.TryCreate(this, SplashImageControl, path, ffmpeg,
                 _imageCornerRadius);
             if (_nativeOverlay != null)
             {

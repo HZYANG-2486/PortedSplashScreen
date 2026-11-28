@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<PropertyGroup>
+		<OutputType>Exe</OutputType>
+		<TargetFramework>net8.0-windows</TargetFramework>
+		<Nullable>enable</Nullable>
+		<ImplicitUsings>enable</ImplicitUsings>
+		<PlatformTarget>x64</PlatformTarget>
+		<RuntimeIdentifier>win-x64</RuntimeIdentifier>
+		<SelfContained>false</SelfContained>
+		<EnableWindowsTargeting>true</EnableWindowsTargeting>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="System.Drawing.Common" Version="8.0.10" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<!-- 直接引用生产代码，验证的就是插件里实际使用的实现 -->
+		<Compile Include="..\PortedSplashScreen\Services\NativeVideoOverlay.cs" Link="NativeVideoOverlay.cs" />
+		<Compile Include="..\PortedSplashScreen\Services\NativeOverlayGeometry.cs" Link="NativeOverlayGeometry.cs" />
+		<Compile Include="..\PortedSplashScreen\Services\LatestFrameBuffer.cs" Link="LatestFrameBuffer.cs" />
+		<Compile Include="..\PortedSplashScreen\Services\VideoSplashArguments.cs" Link="VideoSplashArguments.cs" />
+	</ItemGroup>
+
+</Project>

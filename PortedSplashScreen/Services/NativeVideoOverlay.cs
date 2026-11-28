@@ -1,15 +1,12 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using Avalonia;
-using Avalonia.Controls;
-using Avalonia.Threading;
 
 namespace PortedSplashScreen.Services;
 
 /// <summary>
 /// 实验性：在独立线程上创建一个原生子窗口，用 GDI 直接绘制 FFmpeg 解码的视频帧。
 /// 它不依赖 Avalonia 的 UI 线程，因此启动阶段界面“未响应”时画面仍能继续播放。
-/// 目前仅在 Windows 上实现，且只覆盖插图区域，不改变启动画面本身的布局与观感。
+/// 目前仅在 Windows 上实现，且只覆盖指定的媒体区域，不改变启动画面本身的布局与观感。
 /// </summary>
 public sealed class NativeVideoOverlay : IDisposable
 {
@@ -20,6 +17,7 @@ public sealed class NativeVideoOverlay : IDisposable
     private const int WmClose = 0x0010;
     private const int WmPaint = 0x000F;
     private const int WmTimer = 0x0113;
+    private const int WmPrintClient = 0x0318;
     private const uint Srccopy = 0x00CC0020;
     private const uint DibRgbColors = 0;
     private const int TimerId = 1;
@@ -38,8 +36,15 @@ public sealed class NativeVideoOverlay : IDisposable
     private readonly WndProc _wndProc;
 
     private IntPtr _hwnd;
+    private long _paintedFrames;
     private volatile bool _disposed;
     private volatile bool _failed;
+
+    /// <summary>原生子窗口句柄，创建失败时为 0。供测试与诊断使用。</summary>
+    public IntPtr WindowHandle => _hwnd;
+
+    /// <summary>已绘制到窗口的帧数，用于确认播放是否仍在推进。</summary>
+    public long PaintedFrames => Interlocked.Read(ref _paintedFrames);
 
     private NativeVideoOverlay(Process process, int x, int y, int width, int height, int cornerRadius,
         IntPtr parentHandle)
@@ -71,33 +76,25 @@ public sealed class NativeVideoOverlay : IDisposable
     }
 
     /// <summary>
-    /// 尝试在 <paramref name="target"/> 所在位置创建原生播放窗口。
-    /// 非 Windows、窗口句柄不可用或创建失败时返回 <see langword="null"/>。
+    /// 尝试在父窗口的客户区内创建原生播放子窗口。
+    /// 非 Windows、参数非法或创建失败时返回 <see langword="null"/>。
     /// </summary>
-    public static NativeVideoOverlay? TryCreate(Window owner, Control target, string path,
-        string ffmpegPath, double cornerRadius)
+    /// <param name="parentHandle">父窗口句柄（HWND）。</param>
+    /// <param name="x">子窗口左上角在父窗口客户区中的横坐标（物理像素）。</param>
+    /// <param name="y">子窗口左上角在父窗口客户区中的纵坐标（物理像素）。</param>
+    /// <param name="width">子窗口宽度（物理像素）。</param>
+    /// <param name="height">子窗口高度（物理像素）。</param>
+    /// <param name="cornerRadius">圆角半径（物理像素），0 表示直角。</param>
+    /// <param name="path">视频文件路径。</param>
+    /// <param name="ffmpegPath">FFmpeg 可执行文件路径。</param>
+    public static NativeVideoOverlay? TryCreate(IntPtr parentHandle, int x, int y, int width,
+        int height, int cornerRadius, string path, string ffmpegPath)
     {
-        if (!OperatingSystem.IsWindows() || !File.Exists(path) || !File.Exists(ffmpegPath) ||
-            target.Bounds.Width < 1 || target.Bounds.Height < 1)
+        if (!OperatingSystem.IsWindows() || parentHandle == IntPtr.Zero ||
+            !File.Exists(path) || !File.Exists(ffmpegPath) || width < 1 || height < 1)
         {
             return null;
         }
-
-        var handle = owner.TryGetPlatformHandle();
-        if (handle == null || handle.Handle == IntPtr.Zero)
-        {
-            return null;
-        }
-
-        var position = target.TranslatePoint(new Point(0, 0), owner);
-        if (position == null)
-        {
-            return null;
-        }
-
-        var rect = NativeOverlayGeometry.ComputeChildRect(position.Value.X, position.Value.Y,
-            target.Bounds.Width, target.Bounds.Height, owner.RenderScaling);
-        var radius = NativeOverlayGeometry.ComputeCornerRadius(cornerRadius, owner.RenderScaling);
 
         Process? process = null;
         try
@@ -111,7 +108,7 @@ public sealed class NativeVideoOverlay : IDisposable
                 RedirectStandardError = true,
                 RedirectStandardInput = true
             };
-            foreach (var argument in VideoSplashArguments.Build(path, rect.Width, rect.Height))
+            foreach (var argument in VideoSplashArguments.Build(path, width, height))
             {
                 startInfo.ArgumentList.Add(argument);
             }
@@ -122,8 +119,7 @@ public sealed class NativeVideoOverlay : IDisposable
                 return null;
             }
 
-            var overlay = new NativeVideoOverlay(process, rect.X, rect.Y, rect.Width, rect.Height,
-                radius, handle.Handle);
+            var overlay = new NativeVideoOverlay(process, x, y, width, height, cornerRadius, parentHandle);
             if (overlay._failed || overlay._hwnd == IntPtr.Zero)
             {
                 overlay.Dispose();
@@ -302,12 +298,21 @@ public sealed class NativeVideoOverlay : IDisposable
                 if (!_disposed && _frameBits != IntPtr.Zero && _latest.TryRead(_renderPixels))
                 {
                     CopyFrameToBitmap(_renderPixels, _frameBits, _width, _height);
+                    Interlocked.Increment(ref _paintedFrames);
                     InvalidateRect(hwnd, IntPtr.Zero, false);
                 }
 
                 return IntPtr.Zero;
             case WmPaint:
                 Paint(hwnd);
+                return IntPtr.Zero;
+            case WmPrintClient:
+                // 供截图工具捕获窗口内容，也便于自动化验证
+                if (_memDc != IntPtr.Zero)
+                {
+                    BitBlt(wParam, 0, 0, _width, _height, _memDc, 0, 0, Srccopy);
+                }
+
                 return IntPtr.Zero;
             case WmClose:
                 DestroyWindow(hwnd);

@@ -1,0 +1,55 @@
+name: NativeOverlayVerify
+
+on:
+  push:
+    paths:
+      - "NativeOverlayHarness/**"
+      - "PortedSplashScreen/Services/NativeVideoOverlay.cs"
+      - "PortedSplashScreen/Services/NativeOverlayGeometry.cs"
+      - ".github/workflows/native-overlay-verify.yml"
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install FFmpeg
+        shell: pwsh
+        run: choco install ffmpeg -y --no-progress
+
+      - name: Generate test video
+        shell: pwsh
+        run: |
+          $ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+          if (-not $ffmpeg) { $ffmpeg = "C:\ProgramData\chocolatey\bin\ffmpeg.exe" }
+          Write-Host "ffmpeg: $ffmpeg"
+          & $ffmpeg -y -f lavfi -i "testsrc2=size=480x560:rate=30" -t 6 -pix_fmt yuv420p sample.mp4
+          if ($LASTEXITCODE -ne 0) { throw "video generation failed" }
+          Get-Item sample.mp4 | Format-List Name,Length
+
+      - name: Build harness
+        run: dotnet build NativeOverlayHarness/NativeOverlayHarness.csproj -c Release
+
+      - name: Run harness
+        shell: pwsh
+        run: |
+          $ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
+          if (-not $ffmpeg) { $ffmpeg = "C:\ProgramData\chocolatey\bin\ffmpeg.exe" }
+          $exe = "NativeOverlayHarness/bin/Release/net8.0-windows/win-x64/NativeOverlayHarness.exe"
+          & $exe "$PWD/sample.mp4" $ffmpeg "$PWD/artifacts"
+          Write-Host "harness exit code: $LASTEXITCODE"
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-overlay-artifacts
+          path: artifacts
+          if-no-files-found: warn
