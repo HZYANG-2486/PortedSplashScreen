@@ -798,6 +798,7 @@ public partial class CustomStyleEditorWindow : Window
                 break;
 
             case CustomSplashElement.KindMask:
+                AddMaskImageRow(element);
                 AddMaskShapeRow(element);
                 AddColorRow("起始色", element.Foreground, value =>
                 {
@@ -817,6 +818,11 @@ public partial class CustomStyleEditorWindow : Window
                 AddSwitchRow("动态旋转", element.MaskAnimate, value =>
                 {
                     element.MaskAnimate = value;
+                    RefreshSelectedContent();
+                });
+                AddSwitchRow("黑白反转", element.MaskInvert, value =>
+                {
+                    element.MaskInvert = value;
                     RefreshSelectedContent();
                 });
                 AddNumberRow("圆角", element.CornerRadius, value =>
@@ -1085,6 +1091,94 @@ public partial class CustomStyleEditorWindow : Window
             RefreshSelectedContent();
         };
         AddRow("图形", combo);
+    }
+
+    private void AddMaskImageRow(CustomSplashElement element)
+    {
+        var panel = new StackPanel { Spacing = 4 };
+        var combo = new ComboBox
+        {
+            ItemsSource = _style.Images,
+            SelectedItem = element.ImageKey,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_syncing)
+            {
+                return;
+            }
+
+            PushUndo();
+            element.ImageKey = combo.SelectedItem as string ?? "";
+            RefreshSelectedContent();
+        };
+        panel.Children.Add(combo);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var pick = new Button { Content = "选择蒙版图片…" };
+        pick.Click += async (_, _) => await PickMaskImageAsync(element);
+        var clear = new Button { Content = "清除" };
+        clear.Click += (_, _) =>
+        {
+            PushUndo();
+            element.ImageKey = "";
+            RefreshSelectedContent();
+            BuildElementSettings();
+        };
+        buttons.Children.Add(pick);
+        buttons.Children.Add(clear);
+        panel.Children.Add(buttons);
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = "图片蒙版按亮度生效：黑色区域显示蒙版颜色，白色区域透明；打开“黑白反转”可交换。",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        AddRow("蒙版图片", panel);
+    }
+
+    private async Task PickMaskImageAsync(CustomSplashElement element)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "选择蒙版图片",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("图片")
+                {
+                    Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
+                }
+            ]
+        });
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var source = files[0].TryGetLocalPath() ?? files[0].Path.LocalPath;
+        if (!CustomSplashStyleStore.TryImportImage(source, out var reference, out var error) ||
+            reference == null)
+        {
+            StatusText.Text = $"导入蒙版图片失败：{error}";
+            return;
+        }
+
+        PushUndo();
+        if (!_style.Images.Contains(reference, StringComparer.OrdinalIgnoreCase))
+        {
+            _style.Images.Add(reference);
+        }
+
+        element.ImageKey = reference;
+        _images[reference] = await StyleImageLoader.LoadAsync(reference);
+        BuildCanvas();
+        SelectElement(element);
+        StatusText.Text = $"已设置蒙版图片：{Path.GetFileName(reference)}";
     }
 
     private void AddImageKeyRow(CustomSplashElement element)

@@ -120,4 +120,7 @@ public sealed class CustomSplashElement
 
     /// <summary>蒙版是否缓慢旋转，形成动态光影效果。</summary>
     public bool MaskAnimate { get; set; }
+
+    /// <summary>使用图片作为蒙版时，是否反转黑白区域。</summary>
+    public bool MaskInvert { get; set; }
 }

@@ -232,6 +232,29 @@ public sealed class CustomSplashStyleStoreTests : IDisposable
     }
 
     [Fact]
+    public void Serialize_RoundTripsImageMaskSettings()
+    {
+        var style = CustomSplashStyleStore.CreateBlank("图片蒙版");
+        style.Images.Add("mask.png");
+        style.Elements.Add(new CustomSplashElement
+        {
+            Kind = CustomSplashElement.KindMask,
+            Width = 100,
+            Height = 100,
+            ImageKey = "mask.png",
+            MaskInvert = true,
+            MaskAnimate = true
+        });
+
+        var json = CustomSplashStyleSerializer.Serialize(style);
+        Assert.True(CustomSplashStyleSerializer.TryDeserialize(json, out var restored, out var error), error);
+        var mask = Assert.Single(restored!.Elements.Where(e => e.Kind == CustomSplashElement.KindMask));
+        Assert.Equal("mask.png", mask.ImageKey);
+        Assert.True(mask.MaskInvert);
+        Assert.True(mask.MaskAnimate);
+    }
+
+    [Fact]
     public void CreateBlank_ContainsTextAndProgressAndPassesValidation()
     {
         var style = CustomSplashStyleStore.CreateBlank("空白样式");

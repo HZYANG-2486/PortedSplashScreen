@@ -1,11 +1,13 @@
 using Avalonia;
-using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Styling;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using Avalonia.Threading;
 using PortedSplashScreen.Models;
+using System.Runtime.InteropServices;
 
 namespace PortedSplashScreen.Services;
 
@@ -282,6 +284,23 @@ public static class CustomSplashStyleRenderer
     /// <summary>渲染渐变蒙版，支持线性/径向与缓慢旋转的动态效果。</summary>
     private static Control CreateMask(CustomSplashElement element, CustomSplashRenderContext context)
     {
+        // 图片蒙版：按亮度生成透明度，黑色区域显示蒙版颜色，白色区域透明
+        if (!string.IsNullOrWhiteSpace(element.ImageKey))
+        {
+            var source = context.ImageResolver?.Invoke(element.ImageKey);
+            var luminance = CreateLuminanceMask(source, element.MaskInvert);
+            if (luminance != null)
+            {
+                var overlay = new Rectangle
+                {
+                    Fill = new SolidColorBrush(ParseColorBrush(element.Foreground,
+                        Color.FromArgb(255, 0, 0, 0)))
+                };
+                overlay.OpacityMask = new ImageBrush(luminance) { Stretch = Stretch.UniformToFill };
+                return overlay;
+            }
+        }
+
         var start = ParseColorBrush(element.Foreground, Color.FromArgb(255, 0, 0, 0));
         var end = ParseColorBrush(element.MaskEndColor, Color.FromArgb(0, 0, 0, 0));
         IBrush brush;
@@ -337,22 +356,64 @@ public static class CustomSplashStyleRenderer
         rectangle.RenderTransform = transform;
         rectangle.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
 
-        var animation = new Animation
-        {
-            Duration = TimeSpan.FromSeconds(12),
-            IterationCount = IterationCount.Infinite,
-            Children =
-            {
-                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(RotateTransform.AngleProperty, 0d) } },
-                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(RotateTransform.AngleProperty, 360d) } }
-            }
-        };
-
-        var cts = new CancellationTokenSource();
-        _ = animation.RunAsync(transform, cts.Token);
-        context.MediaPlayers?.Add(new ActionDisposable(() => cts.Cancel()));
+        // 用 DispatcherTimer 推进角度：直接对 RotateTransform 运行动画会被
+        // TransformAnimator 当作 Visual 强转而崩溃，这里改为逐帧更新变换。
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        timer.Tick += (_, _) => transform.Angle = (transform.Angle + 1) % 360;
+        timer.Start();
+        context.MediaPlayers?.Add(new ActionDisposable(timer.Stop));
 
         return host;
+    }
+
+    /// <summary>把静态图片转换为亮度蒙版：黑色不透明、白色透明（可反转）。</summary>
+    private static IImageBrushSource? CreateLuminanceMask(IImage? source, bool invert)
+    {
+        if (source is not Bitmap bitmap)
+        {
+            return null;
+        }
+
+        var size = bitmap.PixelSize;
+        if (size.Width <= 0 || size.Height <= 0)
+        {
+            return null;
+        }
+
+        var stride = size.Width * 4;
+        var buffer = new byte[stride * size.Height];
+        var handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+        try
+        {
+            bitmap.CopyPixels(new PixelRect(0, 0, size.Width, size.Height),
+                handle.AddrOfPinnedObject(), buffer.Length, stride);
+        }
+        finally
+        {
+            handle.Free();
+        }
+
+        for (var index = 0; index + 3 < buffer.Length; index += 4)
+        {
+            // 像素格式为 BGRA
+            var luminance = (int)(buffer[index + 2] * 0.2126 +
+                                  buffer[index + 1] * 0.7152 +
+                                  buffer[index] * 0.0722);
+            var alpha = invert ? luminance : 255 - luminance;
+            buffer[index + 3] = (byte)Math.Clamp(alpha, 0, 255);
+        }
+
+        var writeable = new WriteableBitmap(size, new Vector(96, 96),
+            PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+        using (var frame = writeable.Lock())
+        {
+            for (var y = 0; y < size.Height; y++)
+            {
+                Marshal.Copy(buffer, y * stride, IntPtr.Add(frame.Address, y * frame.RowBytes), stride);
+            }
+        }
+
+        return writeable;
     }
 
     private static Color ParseColorBrush(string? color, Color fallback) =>
