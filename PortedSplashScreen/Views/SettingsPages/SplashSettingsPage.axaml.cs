@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
@@ -6,8 +7,10 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using ClassIsland.Core;
 using ClassIsland.Core.Abstractions.Controls;
 using ClassIsland.Core.Abstractions.Services;
 using ClassIsland.Core.Attributes;
@@ -57,6 +60,9 @@ public partial class SplashSettingsPage : SettingsPageBase
         RefreshFfmpegStatus();
         SyncCornerRadiusBox();
         CornerRadiusBox.ValueChanged += OnCornerRadiusValueChanged;
+        StyleBox.SelectionChanged += OnStyleSelectionChanged;
+        StylePreviewProgress.ValueChanged += (_, _) => RenderStylePreview();
+        RefreshStyleList();
         _ = RefreshAssetStatusAsync();
     }
 
@@ -70,6 +76,7 @@ public partial class SplashSettingsPage : SettingsPageBase
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         Plugin.Settings.PropertyChanged -= OnSettingsPropertyChanged;
+        ClearPreviewImages();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -88,6 +95,13 @@ public partial class SplashSettingsPage : SettingsPageBase
             UpdateNetworkTimeoutVisibility();
             UpdateVideoDecoderVisibility();
             RefreshFfmpegStatus();
+            RefreshStyleList();
+        }
+
+        if (e.PropertyName == nameof(Settings.CustomStyleFileName))
+        {
+            SyncStyleSelection();
+            RenderStylePreview();
         }
 
         if (e.PropertyName == nameof(Settings.FfmpegPath))
@@ -224,6 +238,7 @@ public partial class SplashSettingsPage : SettingsPageBase
             6 => new IslandSplashScreen(splashService, Plugin),
             7 => new AdobePhotoshopSplashScreen(splashService, Plugin),
             8 => new AllsSplashScreen(splashService),
+            9 => new CustomStyleSplashScreen(splashService),
             _ => null
         };
 
@@ -357,6 +372,9 @@ public partial class SplashSettingsPage : SettingsPageBase
             case OfficeLegacySplashScreen officeLegacySplash:
                 officeLegacySplash.ReleaseSplashAssets();
                 break;
+            case CustomStyleSplashScreen customStyleSplash:
+                customStyleSplash.ReleaseSplashAssets();
+                break;
         }
     }
 
@@ -478,6 +496,229 @@ public partial class SplashSettingsPage : SettingsPageBase
     private async void OnCheckAssetsClick(object? sender, RoutedEventArgs e)
     {
         await RefreshAssetStatusAsync();
+    }
+
+    private IReadOnlyList<CustomSplashStyleEntry> _styleEntries = [];
+    private readonly Dictionary<string, Bitmap?> _previewImages = new(StringComparer.OrdinalIgnoreCase);
+    private bool _syncingStyleSelection;
+
+    /// <summary>重新扫描样式目录并同步选中项。</summary>
+    private void RefreshStyleList()
+    {
+        _styleEntries = CustomSplashStyleStore.List();
+        _syncingStyleSelection = true;
+        StyleBox.ItemsSource = _styleEntries;
+        _syncingStyleSelection = false;
+        SyncStyleSelection();
+        RenderStylePreview();
+    }
+
+    private void SyncStyleSelection()
+    {
+        _syncingStyleSelection = true;
+        var fileName = Plugin.Settings.CustomStyleFileName;
+        StyleBox.SelectedItem = _styleEntries.FirstOrDefault(e =>
+            string.Equals(e.FileName, fileName, StringComparison.OrdinalIgnoreCase));
+        _syncingStyleSelection = false;
+    }
+
+    private CustomSplashStyleEntry? SelectedStyleEntry => StyleBox.SelectedItem as CustomSplashStyleEntry;
+
+    private void OnStyleSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingStyleSelection)
+        {
+            return;
+        }
+
+        // 让自定义样式的条目显示名称，空选择不覆盖已有配置
+        var entry = SelectedStyleEntry;
+        if (entry != null)
+        {
+            Plugin.Settings.CustomStyleFileName = entry.FileName;
+        }
+
+        RenderStylePreview();
+    }
+
+    /// <summary>
+    /// 用渲染器把当前选中的样式画到预览区，没有选中样式时预览内置模板。
+    /// </summary>
+    private void RenderStylePreview()
+    {
+        var entry = SelectedStyleEntry;
+        var style = entry?.Style ?? CustomSplashStyleStore.CreateSample();
+        var progress = Math.Clamp(StylePreviewProgress.Value, 0, 100) / 100.0;
+
+        ClearPreviewImages();
+        StylePreviewCanvas.Width = style.Width;
+        StylePreviewCanvas.Height = style.Height;
+        StylePreviewCanvas.Child = CustomSplashStyleRenderer.Render(style, new CustomSplashRenderContext
+        {
+            Progress = progress,
+            ImageResolver = ResolvePreviewImage,
+            ShowImagePlaceholders = true,
+            Placeholders = new Dictionary<string, string?>
+            {
+                ["SplashStatus"] = "正在启动…",
+                ["Progress"] = StylePreviewProgress.Value.ToString("0"),
+                ["Version"] = AppBase.AppVersion?.ToString() ?? "",
+                ["CodeName"] = AppBase.AppCodeName
+            }
+        });
+
+        StyleStatusText.Text = entry == null
+            ? "还没有可用的样式文件，当前预览的是内置模板。点击“生成模板”写入样式目录，或点击“导入…”选择他人分享的样式。"
+            : $"正在预览「{entry.DisplayName}」：画布 {style.Width:0}×{style.Height:0}，共 {style.Elements.Count} 个元素。样式文件位于 Styles 目录。";
+    }
+
+    private IImage? ResolvePreviewImage(string? key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+        {
+            return null;
+        }
+
+        if (_previewImages.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        Bitmap? bitmap = null;
+        try
+        {
+            if (Uri.TryCreate(key, UriKind.Absolute, out var uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+            {
+                // 预览不等待网络，网络图片在真实启动时按占位处理
+                bitmap = null;
+            }
+            else
+            {
+                var path = Path.IsPathRooted(key)
+                    ? key
+                    : Path.Combine(CustomSplashStyleStore.GetDirectory(), key);
+                if (File.Exists(path))
+                {
+                    bitmap = new Bitmap(path);
+                }
+            }
+        }
+        catch (Exception)
+        {
+            bitmap = null;
+        }
+
+        _previewImages[key] = bitmap;
+        return bitmap;
+    }
+
+    private void ClearPreviewImages()
+    {
+        foreach (var image in _previewImages.Values)
+        {
+            image?.Dispose();
+        }
+
+        _previewImages.Clear();
+    }
+
+    private async void OnImportStyleClick(object? sender, RoutedEventArgs e)
+    {
+        var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storageProvider == null)
+        {
+            return;
+        }
+
+        var files = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "导入自定义启动画面样式",
+            AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType("样式文件") { Patterns = ["*.json"] }]
+        });
+
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var source = files[0].TryGetLocalPath() ?? files[0].Path.LocalPath;
+        if (!CustomSplashStyleStore.TryImport(source, out var savedFileName, out var error) ||
+            savedFileName == null)
+        {
+            StyleStatusText.Text = $"导入失败：{error}";
+            return;
+        }
+
+        RefreshStyleList();
+        Plugin.Settings.CustomStyleFileName = savedFileName;
+        SyncStyleSelection();
+        RenderStylePreview();
+    }
+
+    private async void OnExportStyleClick(object? sender, RoutedEventArgs e)
+    {
+        var storageProvider = TopLevel.GetTopLevel(this)?.StorageProvider;
+        if (storageProvider == null)
+        {
+            return;
+        }
+
+        var entry = SelectedStyleEntry;
+        var style = entry?.Style ?? CustomSplashStyleStore.CreateSample();
+        var suggested = Path.GetFileNameWithoutExtension(entry?.FileName ?? "custom-splash");
+
+        var file = await storageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+        {
+            Title = "导出自定义启动画面样式",
+            SuggestedFileName = suggested,
+            DefaultExtension = "json",
+            FileTypeChoices = [new FilePickerFileType("样式文件") { Patterns = ["*.json"] }]
+        });
+
+        if (file == null)
+        {
+            return;
+        }
+
+        var target = file.TryGetLocalPath() ?? file.Path.LocalPath;
+        StyleStatusText.Text = CustomSplashStyleStore.TryExport(style, target, out var error)
+            ? $"已导出到：{target}"
+            : $"导出失败：{error}";
+    }
+
+    private void OnCreateSampleStyleClick(object? sender, RoutedEventArgs e)
+    {
+        var style = CustomSplashStyleStore.CreateSample();
+        if (!CustomSplashStyleStore.TrySave(style, "示例样式.json", out var fileName, out var error) ||
+            fileName == null)
+        {
+            StyleStatusText.Text = $"生成模板失败：{error}";
+            return;
+        }
+
+        RefreshStyleList();
+        Plugin.Settings.CustomStyleFileName = fileName;
+        SyncStyleSelection();
+        RenderStylePreview();
+    }
+
+    private void OnOpenStyleFolderClick(object? sender, RoutedEventArgs e)
+    {
+        var directory = CustomSplashStyleStore.GetDirectory();
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = directory,
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception)
+        {
+            StyleStatusText.Text = $"无法打开样式目录：{exception.Message}";
+        }
     }
 
     private async void OnBrowsePhotoshopImageClick(object? sender, RoutedEventArgs e)

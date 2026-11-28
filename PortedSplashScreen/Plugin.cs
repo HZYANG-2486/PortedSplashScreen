@@ -57,6 +57,7 @@ public class Plugin : PluginBase
         SplashAssetProvider.CacheRoot = Path.Combine(PluginConfigFolder, "AssetsCache");
         RemoteImageProvider.CacheRoot = Path.Combine(PluginConfigFolder, "RemoteImages");
         FfmpegProvider.CacheRoot = Path.Combine(PluginConfigFolder, "Ffmpeg");
+        CustomSplashStyleStore.RootDirectory = Path.Combine(PluginConfigFolder, "Styles");
         MigrateLegacyAssetPath();
         MigrateBackgroundSources();
         ApplyNetworkTimeout();
@@ -92,6 +93,9 @@ public class Plugin : PluginBase
                 break;
             case 8:  // ALLS
                 services.AddTransient<ISplashProvider, AllsSplashScreen>();
+                break;
+            case 9:  // 自定义样式
+                services.AddTransient<ISplashProvider, CustomStyleSplashScreen>();
                 break;
         }
     }

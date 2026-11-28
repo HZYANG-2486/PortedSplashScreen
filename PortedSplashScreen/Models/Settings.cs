@@ -17,8 +17,15 @@ public partial class Settings : ObservableObject
     /// 5 - dotUltimate <br/>
     /// 6 - IslandOnTop <br/>
     /// 7 - Adobe Photoshop <br/>
+    /// 8 - ALLS <br/>
+    /// 9 - 自定义样式 <br/>
     /// </value>
     [ObservableProperty] private int _splashKind = 0;
+
+    /// <summary>
+    /// 自定义样式（SplashKind = 9）使用的样式文件名，位于插件配置目录的 Styles 子目录中。
+    /// </summary>
+    [ObservableProperty] private string _customStyleFileName = "";
 
     [ObservableProperty] private bool _isCustomAndroidStudioSplashImageEnabled = false;
 
