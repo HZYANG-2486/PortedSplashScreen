@@ -105,6 +105,12 @@ public partial class Settings : ObservableObject
     /// 尝试在启动阶段 UI 线程繁忙时继续播放视频与动图。默认关闭。
     /// </summary>
     [ObservableProperty] private bool _useRenderThreadPlayback = false;
+
+    /// <summary>
+    /// 实验性：用独立线程上的 Windows 原生子窗口绘制视频，完全绕开 Avalonia 的 UI 线程。
+    /// 目前仅对 Adobe Photoshop 样式的插图区域生效，失败时自动回退。
+    /// </summary>
+    [ObservableProperty] private bool _useNativeWindowPlayback = false;
 }
 
 /// <summary>

@@ -17,6 +17,10 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
     private IDisposable? _splashStatusObserver;
     private AnimatedImagePlayer? _imagePlayer;
     private VideoSplashPlayer? _videoPlayer;
+    private NativeVideoOverlay? _nativeOverlay;
+    private string? _pendingNativeVideoPath;
+    private double _imageCornerRadius;
+    private bool _opened;
     private bool _assetsReleased;
     public ISplashService SplashService { get; }
 
@@ -29,10 +33,27 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
         SplashCornerClip.Attach(SplashRootBorder, cornerRadius);
         // 图片区比外框略小，保持默认 20 → 16 的视觉比例
         var imageRadius = Math.Max(0, cornerRadius - 4);
+        _imageCornerRadius = imageRadius;
         SplashImageBorder.CornerRadius = new CornerRadius(imageRadius);
         SplashCornerClip.Attach(SplashImageBorder, imageRadius);
+        Opened += (_, _) => OnOpened();
         Closed += (_, _) => ReleaseSplashAssets();
         _ = LoadSplashImageAsync(plugin);
+    }
+
+    /// <summary>
+    /// 原生播放窗口需要等启动画面定位完成后再创建，否则子窗口会落在错误的位置。
+    /// </summary>
+    private void OnOpened()
+    {
+        _opened = true;
+        if (_pendingNativeVideoPath is not { } path)
+        {
+            return;
+        }
+
+        _pendingNativeVideoPath = null;
+        StartVideo(path);
     }
 
     /// <summary>
@@ -41,6 +62,9 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
     internal void ReleaseSplashAssets()
     {
         _assetsReleased = true;
+        _pendingNativeVideoPath = null;
+        _nativeOverlay?.Dispose();
+        _nativeOverlay = null;
         _imagePlayer?.Dispose();
         _imagePlayer = null;
         _videoPlayer?.Dispose();
@@ -93,6 +117,9 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
         _imagePlayer = null;
         _videoPlayer?.Dispose();
         _videoPlayer = null;
+        _nativeOverlay?.Dispose();
+        _nativeOverlay = null;
+        _pendingNativeVideoPath = null;
 
         if (!File.Exists(path))
         {
@@ -101,16 +128,14 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
 
         if (FfmpegProvider.IsVideoFile(path))
         {
-            var ffmpeg = FfmpegProvider.Resolve(Plugin.Instance?.Settings.FfmpegPath);
-            if (ffmpeg == null)
+            // 原生窗口要等启动画面打开、完成定位后才能创建
+            if (!_opened && UseNativePlayback)
             {
-                return false;
+                _pendingNativeVideoPath = path;
+                return true;
             }
 
-            // Photoshop 的右侧插图区约为 480×560
-            _videoPlayer = VideoSplashPlayer.TryCreate(SplashImageControl, path, ffmpeg, 480, 560,
-                Plugin.Instance?.Settings.UseRenderThreadPlayback == true);
-            return _videoPlayer != null;
+            return StartVideo(path);
         }
 
         var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path,
@@ -131,6 +156,37 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
         {
             return false;
         }
+    }
+
+    private bool UseNativePlayback =>
+        OperatingSystem.IsWindows() && Plugin.Instance?.Settings.UseNativeWindowPlayback == true;
+
+    /// <summary>
+    /// 播放视频：优先尝试原生子窗口（不依赖 UI 线程），失败时回退到 Avalonia 内嵌播放。
+    /// </summary>
+    private bool StartVideo(string path)
+    {
+        var settings = Plugin.Instance?.Settings;
+        var ffmpeg = FfmpegProvider.Resolve(settings?.FfmpegPath);
+        if (ffmpeg == null)
+        {
+            return false;
+        }
+
+        if (UseNativePlayback)
+        {
+            _nativeOverlay = NativeVideoOverlay.TryCreate(this, SplashImageControl, path, ffmpeg,
+                _imageCornerRadius);
+            if (_nativeOverlay != null)
+            {
+                return true;
+            }
+        }
+
+        // Photoshop 的右侧插图区约为 480×560
+        _videoPlayer = VideoSplashPlayer.TryCreate(SplashImageControl, path, ffmpeg, 480, 560,
+            settings?.UseRenderThreadPlayback == true);
+        return _videoPlayer != null;
     }
 
     public override async Task StartSplash()

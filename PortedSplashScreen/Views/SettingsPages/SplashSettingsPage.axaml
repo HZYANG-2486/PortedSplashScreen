@@ -294,6 +294,14 @@
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 
+            <controls:SettingsExpander Header="实验性：原生窗口播放视频"
+                                       Description="在独立线程上创建 Windows 原生子窗口，用 GDI 直接绘制视频帧，不依赖 Avalonia UI 线程，启动阶段界面未响应时也能继续播放。仅 Adobe Photoshop 样式且背景为视频时生效，覆盖插图区域、不改变原有布局；创建失败会自动回退。默认关闭。"
+                                       IconSource="{ci:FluentIconSource &#xE7F4;}">
+                <controls:SettingsExpander.Footer>
+                    <ToggleSwitch IsChecked="{Binding Plugin.Settings.UseNativeWindowPlayback}" />
+                </controls:SettingsExpander.Footer>
+            </controls:SettingsExpander>
+
             <controls:SettingsExpander Header="按需下载背景素材"
                                        Description="内置背景图不随插件分发，需要时从原版仓库下载，校验 SHA-256 后缓存到插件目录。会依次尝试 GitHub raw 与多个公共镜像（jsDelivr、gitmirror、ghproxy 等），适合校园网环境。关闭后将只使用已有缓存，缺失时显示占位背景。"
                                        IconSource="{ci:FluentIconSource &#xE896;}">
