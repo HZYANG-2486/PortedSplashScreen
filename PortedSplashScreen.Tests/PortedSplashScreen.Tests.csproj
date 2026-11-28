@@ -24,6 +24,7 @@
     <Compile Include="..\PortedSplashScreen\Services\VideoSplashArguments.cs" Link="VideoSplashArguments.cs" />
     <Compile Include="..\PortedSplashScreen\Services\LatestFrameBuffer.cs" Link="LatestFrameBuffer.cs" />
     <Compile Include="..\PortedSplashScreen\Services\CarouselStepper.cs" Link="CarouselStepper.cs" />
+    <Compile Include="..\PortedSplashScreen\Services\SplashAssetProvider.cs" Link="SplashAssetProvider.cs" />
   </ItemGroup>
 
   <ItemGroup>

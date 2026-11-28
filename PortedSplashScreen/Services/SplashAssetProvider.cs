@@ -26,7 +26,7 @@ public static class SplashAssetProvider
     /// 素材下载源，按顺序尝试。学校或校园网环境通常无法直连 GitHub，
     /// 因此除官方 raw 外还准备了多个公共镜像（jsDelivr 的多个 CDN、gitmirror、ghproxy 等）。
     /// </summary>
-    private static readonly string[] Sources =
+    public static IReadOnlyList<string> DownloadSources { get; } =
     [
         RawBase,
         "https://gcore.jsdelivr.net/gh/HelloWRC/MoreSplashScreen@master/MoreSplashScreen/Assets/",
@@ -137,7 +137,7 @@ public static class SplashAssetProvider
                 return cached;
             }
 
-            foreach (var baseUrl in Sources)
+            foreach (var baseUrl in DownloadSources)
             {
                 try
                 {
