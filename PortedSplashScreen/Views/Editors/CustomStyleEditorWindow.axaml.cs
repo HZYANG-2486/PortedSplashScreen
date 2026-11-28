@@ -34,6 +34,13 @@ public partial class CustomStyleEditorWindow : Window
     private double _dragStartY;
     private CustomSplashElement? _dragElement;
     private bool _suppressNextClick;
+    private readonly List<string> _undoStack = [];
+    private readonly List<string> _redoStack = [];
+    private readonly List<Border> _handles = [];
+    private bool _restoring;
+    private bool _resizing;
+    private int _resizeCorner;
+    private Rect _resizeStart;
 
     public CustomStyleEditorWindow(CustomSplashStyle style, string fileName)
     {
@@ -56,6 +63,7 @@ public partial class CustomStyleEditorWindow : Window
         {
             if (!_syncing && e.Property == ColorPicker.ColorProperty)
             {
+                PushUndo();
                 _style.BackgroundColor = ToHex(CanvasColorPicker.Color);
                 DesignCanvas.Background = new SolidColorBrush(CanvasColorPicker.Color);
             }
@@ -72,6 +80,7 @@ public partial class CustomStyleEditorWindow : Window
 
         CanvasWidthBox.ValueChanged += OnCanvasSizeChanged;
         CanvasHeightBox.ValueChanged += OnCanvasSizeChanged;
+        CreateSelectionHandles();
         DesignCanvas.PointerMoved += OnCanvasPointerMoved;
         DesignCanvas.PointerReleased += OnCanvasPointerReleased;
         KeyDown += OnWindowKeyDown;
@@ -134,6 +143,12 @@ public partial class CustomStyleEditorWindow : Window
             DesignCanvas.Children.Add(CreateWrapper(element));
         }
 
+        foreach (var handle in _handles)
+        {
+            handle.ZIndex = 10000;
+            DesignCanvas.Children.Add(handle);
+        }
+
         UpdateSelectionVisuals();
         BuildElementSettings();
     }
@@ -167,6 +182,131 @@ public partial class CustomStyleEditorWindow : Window
                 ? new SolidColorBrush(Color.Parse("#FF4CC2FF"))
                 : Brushes.Transparent;
         }
+
+        var visible = _selected != null;
+        foreach (var handle in _handles)
+        {
+            handle.IsVisible = visible;
+        }
+
+        UpdateHandlePositions();
+    }
+
+    private void CreateSelectionHandles()
+    {
+        var cursors = new[]
+        {
+            StandardCursorType.TopLeftCorner,
+            StandardCursorType.TopRightCorner,
+            StandardCursorType.BottomLeftCorner,
+            StandardCursorType.BottomRightCorner
+        };
+
+        for (var index = 0; index < cursors.Length; index++)
+        {
+            var handle = new Border
+            {
+                Width = 10,
+                Height = 10,
+                Background = new SolidColorBrush(Color.Parse("#FF4CC2FF")),
+                BorderBrush = Brushes.White,
+                BorderThickness = new Thickness(1),
+                IsVisible = false,
+                Cursor = new Cursor(cursors[index]),
+                Tag = index
+            };
+            handle.PointerPressed += OnHandlePointerPressed;
+            _handles.Add(handle);
+        }
+    }
+
+    private void UpdateHandlePositions()
+    {
+        if (_selected is not { } element)
+        {
+            return;
+        }
+
+        var points = new[]
+        {
+            new Point(element.X, element.Y),
+            new Point(element.X + element.Width, element.Y),
+            new Point(element.X, element.Y + element.Height),
+            new Point(element.X + element.Width, element.Y + element.Height)
+        };
+
+        for (var index = 0; index < _handles.Count && index < points.Length; index++)
+        {
+            Canvas.SetLeft(_handles[index], points[index].X - 5);
+            Canvas.SetTop(_handles[index], points[index].Y - 5);
+        }
+    }
+
+    private void OnHandlePointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_selected is not { } element || sender is not Border { Tag: int corner } handle)
+        {
+            return;
+        }
+
+        PushUndo();
+        _resizing = true;
+        _resizeCorner = corner;
+        _resizeStart = new Rect(element.X, element.Y, element.Width, element.Height);
+        e.Pointer.Capture(handle);
+        e.Handled = true;
+    }
+
+    private void ResizeSelected(Point position)
+    {
+        if (_selected is not { } element)
+        {
+            return;
+        }
+
+        var left = _resizeStart.X;
+        var top = _resizeStart.Y;
+        var right = _resizeStart.X + _resizeStart.Width;
+        var bottom = _resizeStart.Y + _resizeStart.Height;
+        var leftSide = _resizeCorner is 0 or 2;
+        var topSide = _resizeCorner is 0 or 1;
+
+        if (leftSide)
+        {
+            left = Math.Round(Math.Min(position.X, right - 8));
+        }
+        else
+        {
+            right = Math.Round(Math.Max(position.X, left + 8));
+        }
+
+        if (topSide)
+        {
+            top = Math.Round(Math.Min(position.Y, bottom - 8));
+        }
+        else
+        {
+            bottom = Math.Round(Math.Max(position.Y, top + 8));
+        }
+
+        element.X = left;
+        element.Y = top;
+        element.Width = Math.Max(8, right - left);
+        element.Height = Math.Max(8, bottom - top);
+
+        RefreshSelectedGeometry();
+        SyncGeometryBoxes(element);
+        UpdateHandlePositions();
+    }
+
+    private void SyncGeometryBoxes(CustomSplashElement element)
+    {
+        _syncing = true;
+        if (_xBox != null) _xBox.Value = element.X;
+        if (_yBox != null) _yBox.Value = element.Y;
+        if (_widthBox != null) _widthBox.Value = element.Width;
+        if (_heightBox != null) _heightBox.Value = element.Height;
+        _syncing = false;
     }
 
     private void OnElementPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -176,6 +316,7 @@ public partial class CustomStyleEditorWindow : Window
             return;
         }
 
+        PushUndo();
         SelectElement(element);
         _dragging = true;
         _dragElement = element;
@@ -188,6 +329,12 @@ public partial class CustomStyleEditorWindow : Window
 
     private void OnCanvasPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_resizing)
+        {
+            ResizeSelected(e.GetPosition(DesignCanvas));
+            return;
+        }
+
         if (!_dragging || _dragElement is not { } element || !_wrappers.TryGetValue(element, out var wrapper))
         {
             return;
@@ -200,14 +347,18 @@ public partial class CustomStyleEditorWindow : Window
             _style.Height - 4));
         Canvas.SetLeft(wrapper, element.X);
         Canvas.SetTop(wrapper, element.Y);
+        UpdateHandlePositions();
+        _syncing = true;
         if (_xBox != null) _xBox.Value = element.X;
         if (_yBox != null) _yBox.Value = element.Y;
+        _syncing = false;
     }
 
     private void OnCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         _dragging = false;
         _dragElement = null;
+        _resizing = false;
     }
 
     private void SelectElement(CustomSplashElement element)
@@ -267,6 +418,7 @@ public partial class CustomStyleEditorWindow : Window
 
     private void AddElement(string kind, double x, double y)
     {
+        PushUndo();
         var element = new CustomSplashElement
         {
             Kind = kind,
@@ -432,6 +584,7 @@ public partial class CustomStyleEditorWindow : Window
         };
         deleteButton.Click += (_, _) =>
         {
+            PushUndo();
             _style.Elements.Remove(element);
             _selected = null;
             BuildCanvas();
@@ -456,6 +609,7 @@ public partial class CustomStyleEditorWindow : Window
                 return;
             }
 
+            PushUndo();
             apply(args.NewValue);
         };
         capture?.Invoke(box);
@@ -476,6 +630,7 @@ public partial class CustomStyleEditorWindow : Window
         {
             if (!_syncing)
             {
+                PushUndo();
                 apply(box.Text ?? "");
             }
         };
@@ -494,6 +649,7 @@ public partial class CustomStyleEditorWindow : Window
         {
             if (!_syncing && e.Property == ColorPicker.ColorProperty)
             {
+                PushUndo();
                 apply(ToHex(picker.Color));
             }
         };
@@ -515,6 +671,7 @@ public partial class CustomStyleEditorWindow : Window
                 return;
             }
 
+            PushUndo();
             element.FontWeight = weight;
             RefreshSelectedContent();
         };
@@ -536,6 +693,7 @@ public partial class CustomStyleEditorWindow : Window
                 return;
             }
 
+            PushUndo();
             element.Stretch = stretch;
             RefreshSelectedContent();
         };
@@ -557,6 +715,7 @@ public partial class CustomStyleEditorWindow : Window
                 return;
             }
 
+            PushUndo();
             element.Shape = shape;
             RefreshSelectedContent();
         };
@@ -579,6 +738,7 @@ public partial class CustomStyleEditorWindow : Window
                 return;
             }
 
+            PushUndo();
             element.ImageKey = combo.SelectedItem as string ?? "";
             RefreshSelectedContent();
         };
@@ -618,6 +778,7 @@ public partial class CustomStyleEditorWindow : Window
             return;
         }
 
+        PushUndo();
         if (!_style.Images.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
         {
             _style.Images.Add(relativePath);
@@ -641,6 +802,7 @@ public partial class CustomStyleEditorWindow : Window
         {
             if (!_syncing)
             {
+                PushUndo();
                 apply(toggle.IsChecked == true);
             }
         };
@@ -693,6 +855,7 @@ public partial class CustomStyleEditorWindow : Window
     {
         if (!_syncing)
         {
+            PushUndo();
             _style.Name = StyleNameBox.Text ?? "";
         }
     }
@@ -704,6 +867,7 @@ public partial class CustomStyleEditorWindow : Window
             return;
         }
 
+        PushUndo();
         _style.Width = Math.Clamp(CanvasWidthBox.Value, 200, 1920);
         _style.Height = Math.Clamp(CanvasHeightBox.Value, 80, 1080);
         BuildCanvas();
@@ -711,11 +875,26 @@ public partial class CustomStyleEditorWindow : Window
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Z)
+        {
+            Undo();
+            e.Handled = true;
+            return;
+        }
+
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Control) && e.Key == Key.Y)
+        {
+            Redo();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key != Key.Delete || _selected is not { } element || e.Source is TextBox)
         {
             return;
         }
 
+        PushUndo();
         _style.Elements.Remove(element);
         _selected = null;
         BuildCanvas();
@@ -757,6 +936,96 @@ public partial class CustomStyleEditorWindow : Window
     }
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
+
+    private void PushUndo()
+    {
+        if (_restoring || _syncing)
+        {
+            return;
+        }
+
+        var snapshot = CustomSplashStyleSerializer.Serialize(_style);
+        if (_undoStack.Count > 0 && _undoStack[^1] == snapshot)
+        {
+            return;
+        }
+
+        _undoStack.Add(snapshot);
+        if (_undoStack.Count > 100)
+        {
+            _undoStack.RemoveAt(0);
+        }
+
+        _redoStack.Clear();
+        UpdateHistoryButtons();
+    }
+
+    private void Undo()
+    {
+        if (_undoStack.Count == 0)
+        {
+            return;
+        }
+
+        _redoStack.Add(CustomSplashStyleSerializer.Serialize(_style));
+        var snapshot = _undoStack[^1];
+        _undoStack.RemoveAt(_undoStack.Count - 1);
+        ApplySnapshot(snapshot);
+    }
+
+    private void Redo()
+    {
+        if (_redoStack.Count == 0)
+        {
+            return;
+        }
+
+        _undoStack.Add(CustomSplashStyleSerializer.Serialize(_style));
+        var snapshot = _redoStack[^1];
+        _redoStack.RemoveAt(_redoStack.Count - 1);
+        ApplySnapshot(snapshot);
+    }
+
+    private void ApplySnapshot(string json)
+    {
+        if (!CustomSplashStyleSerializer.TryDeserialize(json, out var restored, out var error) ||
+            restored == null)
+        {
+            StatusText.Text = $"无法撤销/重做：{error}";
+            return;
+        }
+
+        _restoring = true;
+        _syncing = true;
+        _style.Name = restored.Name;
+        _style.Width = restored.Width;
+        _style.Height = restored.Height;
+        _style.BackgroundColor = restored.BackgroundColor;
+        _style.BackgroundImage = restored.BackgroundImage;
+        _style.Images.Clear();
+        _style.Images.AddRange(restored.Images);
+        _style.Elements.Clear();
+        _style.Elements.AddRange(restored.Elements);
+        _selected = null;
+        StyleNameBox.Text = restored.Name;
+        CanvasWidthBox.Value = restored.Width;
+        CanvasHeightBox.Value = restored.Height;
+        CanvasColorPicker.Color = ParseColor(restored.BackgroundColor, Colors.Black);
+        _syncing = false;
+        _restoring = false;
+        BuildCanvas();
+        UpdateHistoryButtons();
+    }
+
+    private void UpdateHistoryButtons()
+    {
+        UndoButton.IsEnabled = _undoStack.Count > 0;
+        RedoButton.IsEnabled = _redoStack.Count > 0;
+    }
+
+    private void OnUndoClick(object? sender, RoutedEventArgs e) => Undo();
+
+    private void OnRedoClick(object? sender, RoutedEventArgs e) => Redo();
 
     private static Color ParseColor(string? text, Color fallback) =>
         CustomSplashStyleValues.IsValidColor(text) ? Color.Parse(text!.Trim()) : fallback;
