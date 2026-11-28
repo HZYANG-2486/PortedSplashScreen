@@ -34,8 +34,7 @@ public partial class CustomStyleEditorWindow : Window
     private double _dragStartY;
     private CustomSplashElement? _dragElement;
     private bool _suppressNextClick;
-    private readonly List<string> _undoStack = [];
-    private readonly List<string> _redoStack = [];
+    private readonly StyleEditHistory _history = new();
     private readonly List<Border> _handles = [];
     private bool _restoring;
     private bool _resizing;
@@ -944,46 +943,24 @@ public partial class CustomStyleEditorWindow : Window
             return;
         }
 
-        var snapshot = CustomSplashStyleSerializer.Serialize(_style);
-        if (_undoStack.Count > 0 && _undoStack[^1] == snapshot)
-        {
-            return;
-        }
-
-        _undoStack.Add(snapshot);
-        if (_undoStack.Count > 100)
-        {
-            _undoStack.RemoveAt(0);
-        }
-
-        _redoStack.Clear();
+        _history.Push(CustomSplashStyleSerializer.Serialize(_style));
         UpdateHistoryButtons();
     }
 
     private void Undo()
     {
-        if (_undoStack.Count == 0)
+        if (_history.TryUndo(CustomSplashStyleSerializer.Serialize(_style), out var snapshot))
         {
-            return;
+            ApplySnapshot(snapshot);
         }
-
-        _redoStack.Add(CustomSplashStyleSerializer.Serialize(_style));
-        var snapshot = _undoStack[^1];
-        _undoStack.RemoveAt(_undoStack.Count - 1);
-        ApplySnapshot(snapshot);
     }
 
     private void Redo()
     {
-        if (_redoStack.Count == 0)
+        if (_history.TryRedo(CustomSplashStyleSerializer.Serialize(_style), out var snapshot))
         {
-            return;
+            ApplySnapshot(snapshot);
         }
-
-        _undoStack.Add(CustomSplashStyleSerializer.Serialize(_style));
-        var snapshot = _redoStack[^1];
-        _redoStack.RemoveAt(_redoStack.Count - 1);
-        ApplySnapshot(snapshot);
     }
 
     private void ApplySnapshot(string json)
@@ -1019,8 +996,8 @@ public partial class CustomStyleEditorWindow : Window
 
     private void UpdateHistoryButtons()
     {
-        UndoButton.IsEnabled = _undoStack.Count > 0;
-        RedoButton.IsEnabled = _redoStack.Count > 0;
+        UndoButton.IsEnabled = _history.CanUndo;
+        RedoButton.IsEnabled = _history.CanRedo;
     }
 
     private void OnUndoClick(object? sender, RoutedEventArgs e) => Undo();
