@@ -13,6 +13,7 @@ public sealed class NativeVideoOverlay : IDisposable
     private const int WsChild = 0x40000000;
     private const int WsVisible = 0x10000000;
     private const int WsClipSiblings = 0x04000000;
+    private const int WsPopup = unchecked((int)0x80000000);
     private const int WmDestroy = 0x0002;
     private const int WmClose = 0x0010;
     private const int WmPaint = 0x000F;
@@ -45,6 +46,9 @@ public sealed class NativeVideoOverlay : IDisposable
 
     /// <summary>已绘制到窗口的帧数，用于确认播放是否仍在推进。</summary>
     public long PaintedFrames => Interlocked.Read(ref _paintedFrames);
+
+    /// <summary>创建失败时的原因，便于诊断。</summary>
+    public string FailureReason { get; private set; } = "";
 
     private NativeVideoOverlay(Process process, int x, int y, int width, int height, int cornerRadius,
         IntPtr parentHandle)
@@ -89,10 +93,42 @@ public sealed class NativeVideoOverlay : IDisposable
     /// <param name="ffmpegPath">FFmpeg 可执行文件路径。</param>
     public static NativeVideoOverlay? TryCreate(IntPtr parentHandle, int x, int y, int width,
         int height, int cornerRadius, string path, string ffmpegPath)
+        => TryCreate(parentHandle, x, y, width, height, cornerRadius, path, ffmpegPath, out _);
+
+    /// <summary>
+    /// 尝试创建原生播放窗口，并返回失败原因。
+    /// </summary>
+    public static NativeVideoOverlay? TryCreate(IntPtr parentHandle, int x, int y, int width,
+        int height, int cornerRadius, string path, string ffmpegPath, out string? error)
     {
-        if (!OperatingSystem.IsWindows() || parentHandle == IntPtr.Zero ||
-            !File.Exists(path) || !File.Exists(ffmpegPath) || width < 1 || height < 1)
+        error = null;
+        if (!OperatingSystem.IsWindows())
         {
+            error = "not windows";
+            return null;
+        }
+
+        if (parentHandle == IntPtr.Zero)
+        {
+            error = "invalid parent handle";
+            return null;
+        }
+
+        if (!File.Exists(path))
+        {
+            error = $"video not found: {path}";
+            return null;
+        }
+
+        if (!File.Exists(ffmpegPath))
+        {
+            error = $"ffmpeg not found: {ffmpegPath}";
+            return null;
+        }
+
+        if (width < 1 || height < 1)
+        {
+            error = "invalid size";
             return null;
         }
 
@@ -116,20 +152,25 @@ public sealed class NativeVideoOverlay : IDisposable
             process = Process.Start(startInfo);
             if (process == null)
             {
+                error = "ffmpeg process start failed";
                 return null;
             }
 
             var overlay = new NativeVideoOverlay(process, x, y, width, height, cornerRadius, parentHandle);
             if (overlay._failed || overlay._hwnd == IntPtr.Zero)
             {
+                error = string.IsNullOrEmpty(overlay.FailureReason)
+                    ? "window creation failed"
+                    : overlay.FailureReason;
                 overlay.Dispose();
                 return null;
             }
 
             return overlay;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            error = exception.ToString();
             try
             {
                 if (process is { HasExited: false })
@@ -200,17 +241,29 @@ public sealed class NativeVideoOverlay : IDisposable
 
             if (RegisterClassExW(ref wndClass) == 0)
             {
+                FailureReason = $"RegisterClassEx failed: {Marshal.GetLastWin32Error()}";
                 _failed = true;
                 return;
             }
 
+            // 优先创建子窗口；跨线程子窗口失败时退化为相对父窗口的弹出窗口（仍由父窗口拥有）
             _hwnd = CreateWindowExW(0, classNamePtr, "", WsChild | WsVisible | WsClipSiblings,
                 x, y, _width, _height, parentHandle, IntPtr.Zero, wndClass.hInstance, IntPtr.Zero);
             if (_hwnd == IntPtr.Zero)
             {
-                UnregisterClassW(classNamePtr, wndClass.hInstance);
-                _failed = true;
-                return;
+                var childError = Marshal.GetLastWin32Error();
+                var origin = new PointStruct { X = x, Y = y };
+                ClientToScreen(parentHandle, ref origin);
+                _hwnd = CreateWindowExW(0, classNamePtr, "", WsPopup | WsVisible,
+                    origin.X, origin.Y, _width, _height, parentHandle, IntPtr.Zero,
+                    wndClass.hInstance, IntPtr.Zero);
+                if (_hwnd == IntPtr.Zero)
+                {
+                    FailureReason =
+                        $"CreateWindowEx failed: child={childError}, popup={Marshal.GetLastWin32Error()}";
+                    _failed = true;
+                    return;
+                }
             }
 
             if (cornerRadius > 0)
@@ -247,6 +300,7 @@ public sealed class NativeVideoOverlay : IDisposable
         }
         finally
         {
+            _windowReady.Set();
             if (_hwnd != IntPtr.Zero)
             {
                 KillTimer(_hwnd, TimerId);
@@ -506,6 +560,9 @@ public sealed class NativeVideoOverlay : IDisposable
 
     [DllImport("user32.dll")]
     private static extern bool InvalidateRect(IntPtr hwnd, IntPtr rect, bool erase);
+
+    [DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hwnd, ref PointStruct point);
 
     [DllImport("user32.dll")]
     private static extern IntPtr BeginPaint(IntPtr hwnd, ref PaintStruct paint);

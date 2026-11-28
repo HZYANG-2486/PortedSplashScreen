@@ -70,8 +70,9 @@ internal static class Program
             var y = 24;
             var radius = NativeOverlayGeometry.ComputeCornerRadius(16, scaling);
 
-            overlay = NativeVideoOverlay.TryCreate(hwnd, x, y, width, height, radius, videoPath, ffmpegPath);
-            Require(overlay != null, "创建原生播放子窗口");
+            overlay = NativeVideoOverlay.TryCreate(hwnd, x, y, width, height, radius, videoPath, ffmpegPath,
+                out var overlayError);
+            Require(overlay != null, "创建原生播放子窗口", overlayError ?? "");
             if (overlay == null)
             {
                 return Finish(outputDir);
