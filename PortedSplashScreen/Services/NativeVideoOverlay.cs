@@ -223,6 +223,7 @@ public sealed class NativeVideoOverlay : IDisposable
 
     private void RunWindowLoop(int screenX, int screenY, int cornerRadius, IntPtr ownerHandle)
     {
+        Trace("thread start");
         var className = "PortedSplashNativeVideo_" + Guid.NewGuid().ToString("N");
         var classNamePtr = Marshal.StringToHGlobalUni(className);
         IntPtr bitmap = IntPtr.Zero;
@@ -245,11 +246,14 @@ public sealed class NativeVideoOverlay : IDisposable
                 return;
             }
 
+            Trace("class registered");
+
             // 使用由启动画面窗口拥有的弹出窗口：跨线程创建 WS_CHILD 会等待父线程处理消息，
             // 而父线程此时正被启动流程占用，容易卡死；弹出窗口则不需要父线程参与。
             _hwnd = CreateWindowExW(0, classNamePtr, "", WsPopup | WsVisible,
                 screenX, screenY, _width, _height, ownerHandle, IntPtr.Zero,
                 wndClass.hInstance, IntPtr.Zero);
+            Trace($"window created hwnd={_hwnd} err={Marshal.GetLastWin32Error()}");
             if (_hwnd == IntPtr.Zero)
             {
                 FailureReason = $"CreateWindowEx failed: {Marshal.GetLastWin32Error()}";
@@ -267,15 +271,19 @@ public sealed class NativeVideoOverlay : IDisposable
                 }
             }
 
+            Trace("region applied");
+
             var screenDc = GetDC(_hwnd);
             memDc = CreateCompatibleDC(screenDc);
             bitmap = CreateFrameBitmap(screenDc, _width, _height, out var bits);
+            Trace($"dc={screenDc} memDc={memDc} dib={bitmap} bits={bits}");
             ReleaseDC(_hwnd, screenDc);
             SelectObject(memDc, bitmap);
             _frameBits = bits;
             _memDc = memDc;
 
             SetTimer(_hwnd, TimerId, FrameIntervalMs, IntPtr.Zero);
+            Trace("timer set");
             _windowReady.Set();
 
             while (GetMessageW(out var message, IntPtr.Zero, 0, 0) > 0)
@@ -287,6 +295,7 @@ public sealed class NativeVideoOverlay : IDisposable
         catch (Exception exception)
         {
             FailureReason = exception.ToString();
+            Trace("exception: " + exception);
             _failed = true;
             _windowReady.Set();
         }
@@ -317,6 +326,22 @@ public sealed class NativeVideoOverlay : IDisposable
 
     private IntPtr _memDc;
     private IntPtr _frameBits;
+
+    private static void Trace(string message)
+    {
+        try
+        {
+            File.AppendAllText(LogPath, $"{DateTime.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
+        }
+        catch (Exception)
+        {
+            // 诊断日志不可写时忽略
+        }
+    }
+
+    /// <summary>原生窗口创建过程的诊断日志路径，便于在无调试器的机器上定位问题。</summary>
+    public static string LogPath { get; } =
+        Path.Combine(Path.GetTempPath(), "ported-splash-native.log");
 
     private static IntPtr CreateFrameBitmap(IntPtr referenceDc, int width, int height, out IntPtr bits)
     {

@@ -29,6 +29,7 @@ internal static class Program
         var outputDir = args.ElementAtOrDefault(2) ?? "artifacts";
 
         Directory.CreateDirectory(outputDir);
+        TryDelete(NativeVideoOverlay.LogPath);
         if (!OperatingSystem.IsWindows())
         {
             Console.WriteLine("SKIP: 非 Windows 环境");
@@ -146,6 +147,21 @@ internal static class Program
         return exitCode;
     }
 
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (Exception)
+        {
+            // 忽略清理失败
+        }
+    }
+
     private static void Require(bool condition, string name, string detail = "")
     {
         Results.Add((name, condition, detail));
@@ -154,6 +170,21 @@ internal static class Program
 
     private static int Finish(string outputDir)
     {
+        try
+        {
+            if (File.Exists(NativeVideoOverlay.LogPath))
+            {
+                var log = File.ReadAllText(NativeVideoOverlay.LogPath);
+                Console.WriteLine("NATIVE LOG:");
+                Console.WriteLine(log);
+                File.Copy(NativeVideoOverlay.LogPath, Path.Combine(outputDir, "native-window.log"), true);
+            }
+        }
+        catch (Exception)
+        {
+            // 诊断日志读取失败不影响结果
+        }
+
         var failed = Results.Count(r => !r.Passed);
         var json = JsonSerializer.Serialize(new
         {
