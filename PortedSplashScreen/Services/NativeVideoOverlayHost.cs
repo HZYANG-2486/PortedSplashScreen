@@ -33,7 +33,9 @@ public static class NativeVideoOverlayHost
             return null;
         }
 
-        var rect = NativeOverlayGeometry.ComputeChildRect(position.Value.X, position.Value.Y,
+        // 弹出窗口使用屏幕坐标，需要把控件位置从窗口客户区换算到屏幕
+        var screen = owner.PointToScreen(position.Value);
+        var rect = NativeOverlayGeometry.ComputeChildRect(screen.X, screen.Y,
             target.Bounds.Width, target.Bounds.Height, owner.RenderScaling);
         var radius = NativeOverlayGeometry.ComputeCornerRadius(cornerRadius, owner.RenderScaling);
 

@@ -70,8 +70,9 @@ internal static class Program
             var y = 24;
             var radius = NativeOverlayGeometry.ComputeCornerRadius(16, scaling);
 
-            overlay = NativeVideoOverlay.TryCreate(hwnd, x, y, width, height, radius, videoPath, ffmpegPath,
-                out var overlayError);
+            var origin = ClientToScreenPoint(hwnd, x, y);
+            overlay = NativeVideoOverlay.TryCreate(hwnd, origin.X, origin.Y, width, height, radius,
+                videoPath, ffmpegPath, out var overlayError);
             Require(overlay != null, "创建原生播放子窗口", overlayError ?? "");
             if (overlay == null)
             {
@@ -82,14 +83,13 @@ internal static class Program
             var framesBefore = overlay.PaintedFrames;
             Require(framesBefore > 0, "开始播放后已绘制帧", $"frames={framesBefore}");
 
-            var parentOrigin = ClientToScreenPoint(hwnd, x, y);
             var windowRect = GetWindowRectOf(overlay.WindowHandle);
-            Require(Math.Abs(windowRect.Left - parentOrigin.X) <= 1 &&
-                    Math.Abs(windowRect.Top - parentOrigin.Y) <= 1 &&
+            Require(Math.Abs(windowRect.Left - origin.X) <= 1 &&
+                    Math.Abs(windowRect.Top - origin.Y) <= 1 &&
                     Math.Abs(windowRect.Right - windowRect.Left - width) <= 1 &&
                     Math.Abs(windowRect.Bottom - windowRect.Top - height) <= 1,
                 "子窗口位置与尺寸与请求一致",
-                $"expected=({parentOrigin.X},{parentOrigin.Y},{width},{height}) " +
+                $"expected=({origin.X},{origin.Y},{width},{height}) " +
                 $"actual=({windowRect.Left},{windowRect.Top},{windowRect.Right - windowRect.Left},{windowRect.Bottom - windowRect.Top})");
 
             var region = CreateRectRgn(0, 0, 1, 1);
