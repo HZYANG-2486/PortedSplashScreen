@@ -12,6 +12,9 @@ public sealed class NativeVideoOverlay : IDisposable
 {
     private const int WsVisible = 0x10000000;
     private const int WsPopup = unchecked((int)0x80000000);
+    private const int WsExTopmost = 0x00000008;
+    private const int WsExToolWindow = 0x00000080;
+    private const int WsExNoActivate = 0x08000000;
     private const int WmDestroy = 0x0002;
     private const int WmClose = 0x0010;
     private const int WmPaint = 0x000F;
@@ -248,10 +251,11 @@ public sealed class NativeVideoOverlay : IDisposable
 
             Trace("class registered");
 
-            // 使用由启动画面窗口拥有的弹出窗口：跨线程创建 WS_CHILD 会等待父线程处理消息，
-            // 而父线程此时正被启动流程占用，容易卡死；弹出窗口则不需要父线程参与。
-            _hwnd = CreateWindowExW(0, classNamePtr, "", WsPopup | WsVisible,
-                screenX, screenY, _width, _height, ownerHandle, IntPtr.Zero,
+            // 不能把另一个线程的窗口设为父/拥有者：创建时会同步等待该线程处理消息，
+            // 而启动阶段它正被占用。这里使用独立的置顶工具窗口，位置由调用方按屏幕坐标给出。
+            _hwnd = CreateWindowExW(WsExTopmost | WsExToolWindow | WsExNoActivate,
+                classNamePtr, "", WsPopup | WsVisible,
+                screenX, screenY, _width, _height, IntPtr.Zero, IntPtr.Zero,
                 wndClass.hInstance, IntPtr.Zero);
             Trace($"window created hwnd={_hwnd} err={Marshal.GetLastWin32Error()}");
             if (_hwnd == IntPtr.Zero)
