@@ -6,20 +6,20 @@
         mc:Ignorable="d"
         x:Class="PortedSplashScreen.Views.Editors.CustomStyleEditorWindow"
         Title="自定义启动画面设计器"
-        Width="1180" Height="760"
+        Width="1200" Height="800" MinWidth="960" MinHeight="640"
         WindowStartupLocation="CenterOwner">
     <Grid RowDefinitions="Auto,*">
-        <Border Grid.Row="0" Padding="12,8" Background="#F3F3F3" BorderBrush="#DDDDDD"
-                BorderThickness="0,0,0,1">
+        <!-- 顶部工具栏。背景与文字都沿用主题，避免在深色主题下出现白底白字 -->
+        <Border Grid.Row="0" Padding="14,10" BorderBrush="#33808080" BorderThickness="0,0,0,1">
             <Grid ColumnDefinitions="Auto,*,Auto">
-                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                    <TextBlock Text="设计器" FontWeight="SemiBold" FontSize="15"
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                    <TextBlock Text="自定义启动画面设计器" FontWeight="SemiBold" FontSize="15"
                                VerticalAlignment="Center" />
-                    <TextBlock x:Name="StylePathText" FontSize="12" Foreground="#666666"
+                    <TextBlock x:Name="StylePathText" FontSize="12" Foreground="#FF9A9A9A"
                                VerticalAlignment="Center" />
                 </StackPanel>
                 <TextBlock x:Name="StatusText" Grid.Column="1" Margin="16,0" VerticalAlignment="Center"
-                           FontSize="12" Foreground="#666666" TextTrimming="CharacterEllipsis" />
+                           FontSize="12" Foreground="#FF9A9A9A" TextTrimming="CharacterEllipsis" />
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
                     <Button x:Name="UndoButton" Content="撤销" Click="OnUndoClick" IsEnabled="False"
                             ToolTip.Tip="Ctrl+Z" />
@@ -32,62 +32,110 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" ColumnDefinitions="300,*">
-            <Border Grid.Column="0" Background="#FAFAFA" BorderBrush="#DDDDDD" BorderThickness="0,0,1,0">
-                <ScrollViewer>
-                    <StackPanel Margin="12" Spacing="10">
-                        <TextBlock Text="添加控件" FontWeight="SemiBold" />
-                        <TextBlock Text="拖拽到画布，或直接点击添加到画布中央。" FontSize="11"
-                                   Foreground="#777777" TextWrapping="Wrap" />
-                        <UniformGrid Columns="2">
-                            <Button Content="文字" Tag="text" Margin="0,0,4,4"
-                                    PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                            <Button Content="图片" Tag="image" Margin="4,0,0,4"
-                                    PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                            <Button Content="图形" Tag="shape" Margin="0,0,4,0"
-                                    PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                            <Button Content="进度条" Tag="progress" Margin="4,0,0,0"
-                                    PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                        </UniformGrid>
+        <Grid Grid.Row="1" ColumnDefinitions="320,*">
+            <!-- 左侧属性面板：始终显示滚动条，保证所有设置都能访问 -->
+            <Border Grid.Column="0" Background="#12808080" BorderBrush="#33808080"
+                    BorderThickness="0,0,1,0">
+                <ScrollViewer VerticalScrollBarVisibility="Visible"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="12" Spacing="14">
+                        <TextBlock Text="画布" FontWeight="SemiBold" />
+                        <Border Background="#0F808080" CornerRadius="6" Padding="10">
+                            <StackPanel Spacing="8">
+                                <Grid ColumnDefinitions="72,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                                      RowSpacing="8">
+                                    <TextBlock Text="名称" VerticalAlignment="Center" FontSize="12" />
+                                    <TextBox x:Name="StyleNameBox" Grid.Column="1" Margin="0"
+                                             TextChanged="OnStyleNameChanged" />
+                                    <TextBlock Grid.Row="1" Text="画布宽" VerticalAlignment="Center" FontSize="12" />
+                                    <controls:NumberBox x:Name="CanvasWidthBox" Grid.Row="1" Grid.Column="1"
+                                                        SpinButtonPlacementMode="Compact" />
+                                    <TextBlock Grid.Row="2" Text="画布高" VerticalAlignment="Center" FontSize="12" />
+                                    <controls:NumberBox x:Name="CanvasHeightBox" Grid.Row="2" Grid.Column="1"
+                                                        SpinButtonPlacementMode="Compact" />
+                                    <TextBlock Grid.Row="3" Text="画布底色" VerticalAlignment="Center" FontSize="12" />
+                                    <ColorPicker x:Name="CanvasColorPicker" Grid.Row="3" Grid.Column="1"
+                                                 Margin="0" HorizontalAlignment="Left" />
+                                    <TextBlock Grid.Row="4" Text="编辑区底色" VerticalAlignment="Center" FontSize="12" />
+                                    <ColorPicker x:Name="EditorColorPicker" Grid.Row="4" Grid.Column="1"
+                                                 Margin="0" HorizontalAlignment="Left" />
+                                </Grid>
+                                <TextBlock Text="默认偏灰背景，可以让用户调整背景颜色。" FontSize="11"
+                                           Foreground="#FF9A9A9A" TextWrapping="Wrap" />
+                                <Grid ColumnDefinitions="*,Auto,Auto">
+                                    <TextBox x:Name="CanvasBackgroundImageBox" Margin="0"
+                                             Watermark="背景图片（可选）" IsReadOnly="True"
+                                             ToolTip.Tip="样式整体背景图，会绘制在所有元素的下方" />
+                                    <Button Grid.Column="1" Margin="6,0,0,0" Content="选择…"
+                                            Click="OnPickCanvasBackgroundClick" />
+                                    <Button Grid.Column="2" Margin="6,0,0,0" Content="清除"
+                                            Click="OnClearCanvasBackgroundClick" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
 
-                        <Separator />
-                        <TextBlock Text="整体设置" FontWeight="SemiBold" />
-                        <Grid ColumnDefinitions="64,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
-                              RowSpacing="6">
-                            <TextBlock Text="名称" VerticalAlignment="Center" />
-                            <TextBox x:Name="StyleNameBox" Grid.Column="1" Margin="0"
-                                     TextChanged="OnStyleNameChanged" />
-                            <TextBlock Grid.Row="1" Text="画布宽" VerticalAlignment="Center" />
-                            <controls:NumberBox x:Name="CanvasWidthBox" Grid.Row="1" Grid.Column="1"
-                                                SpinButtonPlacementMode="Compact" />
-                            <TextBlock Grid.Row="2" Text="画布高" VerticalAlignment="Center" />
-                            <controls:NumberBox x:Name="CanvasHeightBox" Grid.Row="2" Grid.Column="1"
-                                                SpinButtonPlacementMode="Compact" />
-                            <TextBlock Grid.Row="3" Text="画布底色" VerticalAlignment="Center" />
-                            <ColorPicker x:Name="CanvasColorPicker" Grid.Row="3" Grid.Column="1"
-                                         Margin="0" HorizontalAlignment="Left" />
-                            <TextBlock Grid.Row="4" Text="编辑区底色" VerticalAlignment="Center" />
-                            <ColorPicker x:Name="EditorColorPicker" Grid.Row="4" Grid.Column="1"
-                                         Margin="0" HorizontalAlignment="Left" />
-                        </Grid>
-                        <TextBlock Text="默认偏灰背景，可以让用户调整背景颜色。" FontSize="11"
-                                   Foreground="#777777" TextWrapping="Wrap" />
+                        <TextBlock Text="添加元素" FontWeight="SemiBold" />
+                        <Border Background="#0F808080" CornerRadius="6" Padding="10">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="拖拽到画布上的任意位置，或直接点击添加到画布中央。"
+                                           FontSize="11" Foreground="#FF9A9A9A" TextWrapping="Wrap" />
+                                <UniformGrid Columns="2">
+                                    <Button Content="文字" Tag="text" Margin="0,0,4,4"
+                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
+                                    <Button Content="图片" Tag="image" Margin="4,0,0,4"
+                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
+                                    <Button Content="图形" Tag="shape" Margin="0,0,4,0"
+                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
+                                    <Button Content="进度条" Tag="progress" Margin="4,0,0,0"
+                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
 
-                        <Separator />
+                        <TextBlock Text="元素列表（按层级从高到低）" FontWeight="SemiBold" />
+                        <Border Background="#0F808080" CornerRadius="6" Padding="6">
+                            <ListBox x:Name="ElementListBox" MaxHeight="180"
+                                     Background="Transparent"
+                                     SelectionChanged="OnElementListSelectionChanged" />
+                        </Border>
+
                         <TextBlock Text="选中元素" FontWeight="SemiBold" />
                         <StackPanel x:Name="ElementSettingsHost" Spacing="8" />
                     </StackPanel>
                 </ScrollViewer>
             </Border>
 
-            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto"
-                          VerticalScrollBarVisibility="Auto" Background="#ECECEC">
-                <Border x:Name="EditorBackground" Margin="32" Padding="0" BorderBrush="#888888"
-                        BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Top">
-                    <Canvas x:Name="DesignCanvas" DragDrop.AllowDrop="True"
-                            DragDrop.DragOver="OnCanvasDragOver" DragDrop.Drop="OnCanvasDrop" />
+            <!-- 画布区域：缩放后可滚动浏览 -->
+            <Grid Grid.Column="1" RowDefinitions="Auto,*">
+                <Border Grid.Row="0" Padding="14,8" BorderBrush="#33808080" BorderThickness="0,0,0,1">
+                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                        <TextBlock Text="缩放" VerticalAlignment="Center" FontSize="12" />
+                        <ComboBox x:Name="ZoomBox" Width="120" SelectedIndex="2">
+                            <ComboBoxItem Content="50%" />
+                            <ComboBoxItem Content="75%" />
+                            <ComboBoxItem Content="100%" />
+                            <ComboBoxItem Content="125%" />
+                            <ComboBoxItem Content="150%" />
+                            <ComboBoxItem Content="200%" />
+                        </ComboBox>
+                        <TextBlock Text="画布超出窗口时可滚动查看。" FontSize="11"
+                                   Foreground="#FF9A9A9A" VerticalAlignment="Center" />
+                    </StackPanel>
                 </Border>
-            </ScrollViewer>
+
+                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto"
+                              VerticalScrollBarVisibility="Auto" Background="#18808080">
+                    <LayoutTransformControl x:Name="CanvasScaleHost"
+                                            HorizontalAlignment="Left" VerticalAlignment="Top">
+                        <Border x:Name="EditorBackground" Margin="32" Padding="0"
+                                BorderBrush="#66808080" BorderThickness="1"
+                                HorizontalAlignment="Left" VerticalAlignment="Top">
+                            <Canvas x:Name="DesignCanvas" DragDrop.AllowDrop="True"
+                                    DragDrop.DragOver="OnCanvasDragOver" DragDrop.Drop="OnCanvasDrop" />
+                        </Border>
+                    </LayoutTransformControl>
+                </ScrollViewer>
+            </Grid>
         </Grid>
     </Grid>
 </Window>

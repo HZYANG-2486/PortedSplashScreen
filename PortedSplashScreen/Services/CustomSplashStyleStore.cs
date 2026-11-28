@@ -174,6 +174,35 @@ public static class CustomSplashStyleStore
         }
     }
 
+    /// <summary>删除样式目录中的指定样式文件。</summary>
+    public static bool TryDelete(string? fileName, out string? error)
+    {
+        error = null;
+        var path = ResolvePath(fileName);
+        if (path == null)
+        {
+            error = "样式文件名无效。";
+            return false;
+        }
+
+        try
+        {
+            if (!File.Exists(path))
+            {
+                error = "样式文件不存在。";
+                return false;
+            }
+
+            File.Delete(path);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
     /// <summary>把文件名解析为样式目录内的完整路径；非法文件名返回 null。</summary>
     public static string? ResolvePath(string? fileName)
     {

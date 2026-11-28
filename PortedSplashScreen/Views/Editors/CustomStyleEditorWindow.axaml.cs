@@ -40,6 +40,10 @@ public partial class CustomStyleEditorWindow : Window
     private bool _resizing;
     private int _resizeCorner;
     private Rect _resizeStart;
+    private bool _syncingElementList;
+
+    /// <summary>左侧元素列表中的一项。</summary>
+    private sealed record ElementListItem(CustomSplashElement Element, string DisplayName);
 
     public CustomStyleEditorWindow(CustomSplashStyle style, string fileName)
     {
@@ -79,10 +83,12 @@ public partial class CustomStyleEditorWindow : Window
 
         CanvasWidthBox.ValueChanged += OnCanvasSizeChanged;
         CanvasHeightBox.ValueChanged += OnCanvasSizeChanged;
+        ZoomBox.SelectionChanged += (_, _) => ApplyZoom();
         CreateSelectionHandles();
         DesignCanvas.PointerMoved += OnCanvasPointerMoved;
         DesignCanvas.PointerReleased += OnCanvasPointerReleased;
         KeyDown += OnWindowKeyDown;
+        ApplyZoom();
         Opened += async (_, _) =>
         {
             await LoadImagesAsync();
@@ -137,6 +143,22 @@ public partial class CustomStyleEditorWindow : Window
         DesignCanvas.Children.Clear();
         _wrappers.Clear();
 
+        if (!string.IsNullOrWhiteSpace(_style.BackgroundImage) &&
+            _images.TryGetValue(_style.BackgroundImage, out var background) && background != null)
+        {
+            var image = new Image
+            {
+                Width = _style.Width,
+                Height = _style.Height,
+                Stretch = Stretch.UniformToFill,
+                IsHitTestVisible = false,
+                Source = background
+            };
+            Canvas.SetLeft(image, 0);
+            Canvas.SetTop(image, 0);
+            DesignCanvas.Children.Add(image);
+        }
+
         foreach (var element in _style.Elements.OrderBy(e => e.Layer))
         {
             DesignCanvas.Children.Add(CreateWrapper(element));
@@ -150,6 +172,11 @@ public partial class CustomStyleEditorWindow : Window
 
         UpdateSelectionVisuals();
         BuildElementSettings();
+        RefreshElementList();
+
+        _syncing = true;
+        CanvasBackgroundImageBox.Text = _style.BackgroundImage ?? "";
+        _syncing = false;
     }
 
     private Border CreateWrapper(CustomSplashElement element)
@@ -365,6 +392,78 @@ public partial class CustomStyleEditorWindow : Window
         _selected = element;
         UpdateSelectionVisuals();
         BuildElementSettings();
+        SyncElementListSelection();
+    }
+
+    /// <summary>按层级从高到低刷新左侧元素列表，便于在元素重叠时快速选中。</summary>
+    private void RefreshElementList()
+    {
+        var items = _style.Elements
+            .OrderByDescending(e => e.Layer)
+            .Select(e => new ElementListItem(e, DescribeElement(e)))
+            .ToList();
+
+        _syncingElementList = true;
+        ElementListBox.ItemsSource = items;
+        ElementListBox.SelectedItem = items.FirstOrDefault(item => ReferenceEquals(item.Element, _selected));
+        _syncingElementList = false;
+    }
+
+    private void SyncElementListSelection()
+    {
+        if (ElementListBox.ItemsSource is not IEnumerable<ElementListItem> items)
+        {
+            return;
+        }
+
+        _syncingElementList = true;
+        ElementListBox.SelectedItem = items.FirstOrDefault(item => ReferenceEquals(item.Element, _selected));
+        _syncingElementList = false;
+    }
+
+    private void OnElementListSelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_syncingElementList || ElementListBox.SelectedItem is not ElementListItem item)
+        {
+            return;
+        }
+
+        SelectElement(item.Element);
+    }
+
+    private static string DescribeElement(CustomSplashElement element)
+    {
+        var name = KindName(element.Kind);
+        var detail = element.Kind switch
+        {
+            CustomSplashElement.KindText => (element.Text ?? "").Replace("\r", " ").Replace("\n", " ").Trim(),
+            CustomSplashElement.KindImage => Path.GetFileName(element.ImageKey ?? ""),
+            CustomSplashElement.KindShape => CustomSplashStyleValues.NormalizeShape(element.Shape),
+            _ => ""
+        };
+        detail ??= "";
+
+        if (detail.Length > 18)
+        {
+            detail = detail[..18] + "…";
+        }
+
+        return string.IsNullOrWhiteSpace(detail) ? name : $"{name} · {detail}";
+    }
+
+    private void ApplyZoom()
+    {
+        var scale = ZoomBox.SelectedIndex switch
+        {
+            0 => 0.5,
+            1 => 0.75,
+            3 => 1.25,
+            4 => 1.5,
+            5 => 2.0,
+            _ => 1.0
+        };
+
+        CanvasScaleHost.LayoutTransform = new ScaleTransform(scale, scale);
     }
 
     private async void OnPalettePointerPressed(object? sender, PointerPressedEventArgs e)
@@ -480,7 +579,7 @@ public partial class CustomStyleEditorWindow : Window
             {
                 Text = "点击画布中的元素进行编辑，或从左侧添加控件。",
                 FontSize = 11,
-                Foreground = new SolidColorBrush(Color.Parse("#777777")),
+                Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
                 TextWrapping = TextWrapping.Wrap
             });
             return;
@@ -575,6 +674,21 @@ public partial class CustomStyleEditorWindow : Window
                 break;
         }
 
+        var layerPanel = new StackPanel { Spacing = 6 };
+        layerPanel.Children.Add(new TextBlock
+        {
+            Text = "层级",
+            FontSize = 12,
+            Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A"))
+        });
+        var layerButtons = new WrapPanel { Orientation = Orientation.Horizontal };
+        layerButtons.Children.Add(CreateLayerButton("置顶", () => SendToLayerEdge(element, front: true)));
+        layerButtons.Children.Add(CreateLayerButton("上移", () => MoveLayer(element, 1)));
+        layerButtons.Children.Add(CreateLayerButton("下移", () => MoveLayer(element, -1)));
+        layerButtons.Children.Add(CreateLayerButton("置底", () => SendToLayerEdge(element, front: false)));
+        layerPanel.Children.Add(layerButtons);
+        ElementSettingsHost.Children.Add(layerPanel);
+
         var deleteButton = new Button
         {
             Content = "删除此元素",
@@ -590,6 +704,67 @@ public partial class CustomStyleEditorWindow : Window
             StatusText.Text = "已删除元素。";
         };
         ElementSettingsHost.Children.Add(deleteButton);
+    }
+
+    private Button CreateLayerButton(string text, Action action)
+    {
+        var button = new Button
+        {
+            Content = text,
+            Margin = new Thickness(0, 0, 6, 6),
+            FontSize = 12
+        };
+        button.Click += (_, _) =>
+        {
+            PushUndo();
+            action();
+            RefreshAfterLayerChange();
+        };
+        return button;
+    }
+
+    /// <summary>把元素与相邻层级的元素交换，实现上移/下移。</summary>
+    private void MoveLayer(CustomSplashElement element, int direction)
+    {
+        var ordered = _style.Elements.OrderBy(e => e.Layer).ToList();
+        // 导入的样式可能有多层相同数值，先规整为连续层级，交换才有意义
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            ordered[i].Layer = i;
+        }
+
+        var index = ordered.IndexOf(element);
+        var target = index + direction;
+        if (index < 0 || target < 0 || target >= ordered.Count)
+        {
+            return;
+        }
+
+        (ordered[index].Layer, ordered[target].Layer) = (ordered[target].Layer, ordered[index].Layer);
+    }
+
+    /// <summary>把元素放到最上层或最下层。</summary>
+    private void SendToLayerEdge(CustomSplashElement element, bool front)
+    {
+        if (_style.Elements.Count == 0)
+        {
+            return;
+        }
+
+        element.Layer = front
+            ? _style.Elements.Max(e => e.Layer) + 1
+            : _style.Elements.Min(e => e.Layer) - 1;
+    }
+
+    private void RefreshAfterLayerChange()
+    {
+        foreach (var (element, wrapper) in _wrappers)
+        {
+            wrapper.ZIndex = element.Layer;
+        }
+
+        RefreshElementList();
+        StatusText.Text = "已调整层级。";
     }
 
     private void AddNumberRow(string label, double value, Action<double> apply,
@@ -743,10 +918,74 @@ public partial class CustomStyleEditorWindow : Window
         };
         panel.Children.Add(combo);
 
-        var button = new Button { Content = "选择图片…", HorizontalAlignment = HorizontalAlignment.Left };
+        var button = new Button { Content = "选择图片或视频…", HorizontalAlignment = HorizontalAlignment.Left };
         button.Click += async (_, _) => await PickImageAsync(element);
         panel.Children.Add(button);
+
+        if (FfmpegProvider.IsVideoFile(element.ImageKey))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = "视频会在设置页预览和真实启动时播放，设计器中显示为占位。",
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
         AddRow("图片", panel);
+    }
+
+    private async void OnPickCanvasBackgroundClick(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "选择样式背景图片",
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType("图片")
+                {
+                    Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"]
+                }
+            ]
+        });
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var source = files[0].TryGetLocalPath() ?? files[0].Path.LocalPath;
+        if (!CustomSplashStyleStore.TryImportImage(source, out var relativePath, out var error) ||
+            relativePath == null)
+        {
+            StatusText.Text = $"导入图片失败：{error}";
+            return;
+        }
+
+        PushUndo();
+        _style.BackgroundImage = relativePath;
+        if (!_style.Images.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
+        {
+            _style.Images.Add(relativePath);
+        }
+
+        _images[relativePath] = await StyleImageLoader.LoadAsync(relativePath);
+        BuildCanvas();
+        StatusText.Text = $"已设置背景图片：{relativePath}";
+    }
+
+    private void OnClearCanvasBackgroundClick(object? sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_style.BackgroundImage))
+        {
+            return;
+        }
+
+        PushUndo();
+        _style.BackgroundImage = null;
+        BuildCanvas();
+        StatusText.Text = "已清除背景图片。";
     }
 
     private async Task PickImageAsync(CustomSplashElement element)
@@ -754,13 +993,17 @@ public partial class CustomStyleEditorWindow : Window
         var storageProvider = StorageProvider;
         var files = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "选择样式图片",
+            Title = "选择样式图片或视频",
             AllowMultiple = false,
             FileTypeFilter =
             [
                 new FilePickerFileType("图片")
                 {
                     Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"]
+                },
+                new FilePickerFileType("视频")
+                {
+                    Patterns = ["*.mp4", "*.webm", "*.mov", "*.mkv", "*.m4v", "*.avi"]
                 }
             ]
         });

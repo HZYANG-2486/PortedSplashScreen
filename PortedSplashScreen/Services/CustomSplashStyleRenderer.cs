@@ -17,11 +17,42 @@ public sealed class CustomSplashRenderContext
     /// <summary>当前启动进度，0~1，用于进度条元素。</summary>
     public double Progress { get; init; }
 
-    /// <summary>按 <see cref="CustomSplashElement.ImageKey"/> 提供图片；返回 null 视为缺图。</summary>
+    /// <summary>按 <see cref="CustomSplashElement.ImageKey"/> 提供静态图片；返回 null 视为缺图。</summary>
     public Func<string?, IImage?>? ImageResolver { get; init; }
 
     /// <summary>缺图时是否绘制占位块，设计器预览时建议开启。</summary>
     public bool ShowImagePlaceholders { get; init; } = true;
+
+    /// <summary>
+    /// 把图片控件绑定到动态媒体（GIF / 动态 WebP / 视频）。返回非 null 表示已接管绘制，
+    /// 调用方负责随后释放该对象。元素为 null 时表示样式的背景图。
+    /// </summary>
+    public Func<Image, CustomSplashElement?, string?, IDisposable?>? MediaBinder { get; init; }
+
+    /// <summary>收集渲染过程中创建的媒体播放器，便于统一释放。</summary>
+    public IList<IDisposable>? MediaPlayers { get; init; }
+
+    /// <summary>收集进度条填充控件，用于不重建界面地更新进度。</summary>
+    public IList<ProgressBinding>? ProgressBindings { get; init; }
+
+    /// <summary>收集文本控件，用于不重建界面地更新占位符。</summary>
+    public IList<TextBinding>? TextBindings { get; init; }
+}
+
+/// <summary>进度条元素与它的填充控件。</summary>
+public sealed class ProgressBinding
+{
+    public required CustomSplashElement Element { get; init; }
+
+    public required Border Fill { get; init; }
+}
+
+/// <summary>文本元素与它的文本控件。</summary>
+public sealed class TextBinding
+{
+    public required CustomSplashElement Element { get; init; }
+
+    public required TextBlock Text { get; init; }
 }
 
 /// <summary>
@@ -51,9 +82,19 @@ public static class CustomSplashStyleRenderer
                 Width = canvas.Width,
                 Height = canvas.Height,
                 Stretch = Stretch.UniformToFill,
-                IsHitTestVisible = false,
-                Source = context.ImageResolver?.Invoke(style.BackgroundImage)
+                IsHitTestVisible = false
             };
+
+            var player = context.MediaBinder?.Invoke(background, null, style.BackgroundImage);
+            if (player != null)
+            {
+                context.MediaPlayers?.Add(player);
+            }
+            else
+            {
+                background.Source = context.ImageResolver?.Invoke(style.BackgroundImage);
+            }
+
             Canvas.SetLeft(background, 0);
             Canvas.SetTop(background, 0);
             canvas.Children.Add(background);
@@ -117,19 +158,25 @@ public static class CustomSplashStyleRenderer
             text.FontFamily = new FontFamily(element.FontFamily);
         }
 
+        context.TextBindings?.Add(new TextBinding { Element = element, Text = text });
         return text;
     }
 
     private static Control CreateImage(CustomSplashElement element, CustomSplashRenderContext context)
     {
+        var image = new Image { Stretch = ParseStretch(element.Stretch) };
+        var player = context.MediaBinder?.Invoke(image, element, element.ImageKey);
+        if (player != null)
+        {
+            context.MediaPlayers?.Add(player);
+            return image;
+        }
+
         var source = context.ImageResolver?.Invoke(element.ImageKey);
         if (source != null)
         {
-            return new Image
-            {
-                Source = source,
-                Stretch = ParseStretch(element.Stretch)
-            };
+            image.Source = source;
+            return image;
         }
 
         if (!context.ShowImagePlaceholders)
@@ -185,6 +232,8 @@ public static class CustomSplashStyleRenderer
             Background = ParseBrush(element.Foreground, Brushes.DodgerBlue),
             CornerRadius = new CornerRadius(Math.Max(0, element.CornerRadius))
         };
+
+        context.ProgressBindings?.Add(new ProgressBinding { Element = element, Fill = fill });
 
         return new Border
         {

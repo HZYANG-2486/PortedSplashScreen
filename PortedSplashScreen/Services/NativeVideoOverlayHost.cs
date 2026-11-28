@@ -42,4 +42,37 @@ public static class NativeVideoOverlayHost
         return NativeVideoOverlay.TryCreate(handle.Handle, rect.X, rect.Y, rect.Width, rect.Height,
             radius, path, ffmpegPath);
     }
+
+    /// <summary>
+    /// 在 <paramref name="target"/> 所在位置创建播放 GIF / 动态 WebP 的原生窗口。
+    /// 非 Windows、窗口句柄不可用或创建失败时返回 <see langword="null"/>。
+    /// </summary>
+    public static NativeVideoOverlay? TryCreateAnimated(Window owner, Control target, string path,
+        double cornerRadius)
+    {
+        if (target.Bounds.Width < 1 || target.Bounds.Height < 1)
+        {
+            return null;
+        }
+
+        var handle = owner.TryGetPlatformHandle();
+        if (handle == null || handle.Handle == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        var position = target.TranslatePoint(new Point(0, 0), owner);
+        if (position == null)
+        {
+            return null;
+        }
+
+        var screen = owner.PointToScreen(position.Value);
+        var rect = NativeOverlayGeometry.ComputeChildRect(screen.X, screen.Y,
+            target.Bounds.Width, target.Bounds.Height, owner.RenderScaling);
+        var radius = NativeOverlayGeometry.ComputeCornerRadius(cornerRadius, owner.RenderScaling);
+
+        return NativeVideoOverlay.TryCreateAnimated(handle.Handle, rect.X, rect.Y, rect.Width,
+            rect.Height, radius, path);
+    }
 }

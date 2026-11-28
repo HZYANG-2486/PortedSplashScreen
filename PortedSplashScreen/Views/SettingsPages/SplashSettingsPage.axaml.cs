@@ -62,7 +62,12 @@ public partial class SplashSettingsPage : SettingsPageBase
         SyncCornerRadiusBox();
         CornerRadiusBox.ValueChanged += OnCornerRadiusValueChanged;
         StyleBox.SelectionChanged += OnStyleSelectionChanged;
-        StylePreviewProgress.ValueChanged += (_, _) => RenderStylePreview();
+        _previewMedia = new CustomSplashMediaSource(
+            () => Plugin.Settings.FfmpegPath,
+            () => Plugin.Settings.UseRenderThreadPlayback);
+        _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        _previewTimer.Tick += OnPreviewTimerTick;
+        _lastNonCreateSplashKind = Plugin.Settings.SplashKind == 10 ? 9 : Plugin.Settings.SplashKind;
         RefreshStyleList();
         _ = RefreshAssetStatusAsync();
     }
@@ -72,11 +77,14 @@ public partial class SplashSettingsPage : SettingsPageBase
         base.OnAttachedToVisualTree(e);
         Plugin.Settings.PropertyChanged -= OnSettingsPropertyChanged;
         Plugin.Settings.PropertyChanged += OnSettingsPropertyChanged;
+        RenderStylePreview();
+        _previewTimer.Start();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         Plugin.Settings.PropertyChanged -= OnSettingsPropertyChanged;
+        _previewTimer.Stop();
         ClearPreviewImages();
         base.OnDetachedFromVisualTree(e);
     }
@@ -88,6 +96,12 @@ public partial class SplashSettingsPage : SettingsPageBase
         {
             CreateCustomStyleFromEntry();
             return;
+        }
+
+        if (e.PropertyName == nameof(Settings.SplashKind) &&
+            Plugin.Settings.SplashKind is >= 0 and <= 9)
+        {
+            _lastNonCreateSplashKind = Plugin.Settings.SplashKind;
         }
 
         if (e.PropertyName == nameof(Settings.SplashKind))
@@ -254,6 +268,13 @@ public partial class SplashSettingsPage : SettingsPageBase
         {
             PreviewHintText.Text = "“应用默认”启动屏幕由 ClassIsland 自身绘制，暂不支持预览。";
             return;
+        }
+
+        // 预览窗口不会真正“打开”启动画面，需要提前结束对原生窗口的等待，
+        // 让视频/GIF 回退到内嵌播放器，否则预览里看不到动态内容。
+        if (splash is AdobePhotoshopSplashScreen photoshopSplash)
+        {
+            photoshopSplash.PreparePreview();
         }
 
         splash.Content = null;
@@ -507,39 +528,49 @@ public partial class SplashSettingsPage : SettingsPageBase
     }
 
     private IReadOnlyList<CustomSplashStyleEntry> _styleEntries = [];
-    private readonly Dictionary<string, Bitmap?> _previewImages = new(StringComparer.OrdinalIgnoreCase);
+    private readonly CustomSplashMediaSource _previewMedia;
+    private readonly DispatcherTimer _previewTimer;
+    private CustomSplashScene? _previewScene;
+    private CustomSplashStyle? _previewStyle;
+    private double _previewProgress;
+    private int _lastNonCreateSplashKind;
     private bool _syncingStyleSelection;
     private bool _creatingCustomStyle;
 
-    /// <summary>选择“创建自定义样式…”时，新建样式文件并切到自定义样式。</summary>
+    /// <summary>选择“创建自定义样式…”时，新建样式文件并保持当前启动屏幕类型，仅给出提示。</summary>
     private void CreateCustomStyleFromEntry()
     {
         _creatingCustomStyle = true;
         try
         {
+            var restore = _lastNonCreateSplashKind is >= 0 and <= 9 ? _lastNonCreateSplashKind : 9;
+
             if (!CustomSplashStyleStore.TryCreateStyle("自定义样式", out _, out var fileName, out var error) ||
                 fileName == null)
             {
-                StyleStatusText.Text = $"创建样式失败：{error}";
-                if (Plugin.Settings.SplashKind == 10)
-                {
-                    Plugin.Settings.SplashKind = 9;
-                }
-
+                Plugin.Settings.SplashKind = restore;
+                ShowSplashKindHint($"创建样式失败：{error}");
                 return;
             }
 
             Plugin.Settings.CustomStyleFileName = fileName;
-            Plugin.Settings.SplashKind = 9;
+            Plugin.Settings.SplashKind = restore;
             RefreshStyleList();
             SyncStyleSelection();
-            RenderStylePreview();
-            StyleStatusText.Text = $"已创建样式：{fileName}。可点击“编辑样式…”打开设计器。";
+            ShowSplashKindHint(
+                $"已创建样式「{fileName}」。切换到“自定义样式”后即可预览、编辑并使用它。");
         }
         finally
         {
             _creatingCustomStyle = false;
         }
+    }
+
+    /// <summary>在“启动屏幕类型”下方显示操作结果，避免必须切换类型才能看到提示。</summary>
+    private void ShowSplashKindHint(string message)
+    {
+        SplashKindHintText.Text = message;
+        SplashKindHintText.IsVisible = !string.IsNullOrWhiteSpace(message);
     }
 
     private async void OnEditStyleClick(object? sender, RoutedEventArgs e)
@@ -581,7 +612,6 @@ public partial class SplashSettingsPage : SettingsPageBase
 
         RefreshStyleList();
         SyncStyleSelection();
-        RenderStylePreview();
         StyleStatusText.Text = "设计器已关闭，预览已刷新。";
     }
 
@@ -619,12 +649,34 @@ public partial class SplashSettingsPage : SettingsPageBase
         var entry = SelectedStyleEntry;
         if (entry != null)
         {
-            ClearPreviewImages();
+            // 赋值会触发 PropertyChanged，由统一入口刷新预览，避免重复渲染
             Plugin.Settings.CustomStyleFileName = entry.FileName;
+            return;
         }
 
         RenderStylePreview();
     }
+
+    /// <summary>自动推进预览进度，让进度条与占位符像真实启动时一样变化。</summary>
+    private void OnPreviewTimerTick(object? sender, EventArgs e)
+    {
+        if (Plugin.Settings.SplashKind != 9 || _previewScene == null)
+        {
+            return;
+        }
+
+        _previewProgress = (_previewProgress + 0.01) % 1.0;
+        _previewScene.Update(_previewProgress, BuildPreviewPlaceholders(_previewProgress));
+    }
+
+    private static IReadOnlyDictionary<string, string?> BuildPreviewPlaceholders(double progress) =>
+        new Dictionary<string, string?>
+        {
+            ["SplashStatus"] = "正在启动…",
+            ["Progress"] = (progress * 100).ToString("0"),
+            ["Version"] = AppBase.AppVersion?.ToString() ?? "",
+            ["CodeName"] = AppBase.AppCodeName
+        };
 
     /// <summary>
     /// 用渲染器把当前选中的样式画到预览区，没有选中样式时预览内置模板。
@@ -633,85 +685,57 @@ public partial class SplashSettingsPage : SettingsPageBase
     {
         var entry = SelectedStyleEntry;
         var style = entry?.Style ?? CustomSplashStyleStore.CreateSample();
-        var progress = Math.Clamp(StylePreviewProgress.Value, 0, 100) / 100.0;
 
         StylePreviewCanvas.Width = style.Width;
         StylePreviewCanvas.Height = style.Height;
-        StylePreviewCanvas.Child = CustomSplashStyleRenderer.Render(style, new CustomSplashRenderContext
-        {
-            Progress = progress,
-            ImageResolver = ResolvePreviewImage,
-            ShowImagePlaceholders = true,
-            Placeholders = new Dictionary<string, string?>
-            {
-                ["SplashStatus"] = "正在启动…",
-                ["Progress"] = StylePreviewProgress.Value.ToString("0"),
-                ["Version"] = AppBase.AppVersion?.ToString() ?? "",
-                ["CodeName"] = AppBase.AppCodeName
-            }
-        });
+        _previewStyle = style;
+        RebuildPreviewScene(style);
 
         StyleStatusText.Text = entry == null
             ? "还没有可用的样式文件，当前预览的是内置模板。点击“生成模板”写入样式目录，或点击“导入…”选择他人分享的样式。"
             : $"正在预览「{entry.DisplayName}」：画布 {style.Width:0}×{style.Height:0}，共 {style.Elements.Count} 个元素。样式文件位于 Styles 目录。";
 
-        _ = LoadPreviewImagesAsync(style);
+        _ = LoadPreviewMediaAsync(style);
     }
 
-    /// <summary>后台加载样式中缺失的图片（含网络图片），加载完成后重绘预览。</summary>
-    private async Task LoadPreviewImagesAsync(CustomSplashStyle style)
+    private void RebuildPreviewScene(CustomSplashStyle style)
     {
-        var keys = new List<string>();
-        if (!string.IsNullOrWhiteSpace(style.BackgroundImage))
-        {
-            keys.Add(style.BackgroundImage);
-        }
+        var previous = _previewScene;
+        _previewScene = CustomSplashScene.Create(style, _previewProgress,
+            BuildPreviewPlaceholders(_previewProgress),
+            _previewMedia.ResolveImage,
+            (image, element, key) => _previewMedia.BindMedia(image,
+                element?.Width ?? style.Width, element?.Height ?? style.Height, key));
 
-        keys.AddRange(style.Elements
-            .Where(e => e.Kind == CustomSplashElement.KindImage && !string.IsNullOrWhiteSpace(e.ImageKey))
-            .Select(e => e.ImageKey));
-
-        var changed = false;
-        foreach (var key in keys.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (_previewImages.ContainsKey(key))
-            {
-                continue;
-            }
-
-            var bitmap = await StyleImageLoader.LoadAsync(key);
-            if (!_previewImages.ContainsKey(key))
-            {
-                _previewImages[key] = bitmap;
-                changed = changed || bitmap != null;
-            }
-        }
-
-        if (changed)
-        {
-            await Dispatcher.UIThread.InvokeAsync(RenderStylePreview);
-        }
+        StylePreviewCanvas.Child = _previewScene.Root;
+        previous?.Dispose();
     }
 
-    private IImage? ResolvePreviewImage(string? key)
+    /// <summary>后台加载样式引用的图片与媒体，加载完成后重建一次预览以挂上播放器。</summary>
+    private async Task LoadPreviewMediaAsync(CustomSplashStyle style)
     {
-        if (string.IsNullOrWhiteSpace(key))
+        var changed = await _previewMedia.PreloadAsync(style);
+        if (!changed)
         {
-            return null;
+            return;
         }
 
-        return _previewImages.TryGetValue(key, out var cached) ? cached : null;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (ReferenceEquals(_previewStyle, style))
+            {
+                RebuildPreviewScene(style);
+            }
+        });
     }
 
     private void ClearPreviewImages()
     {
+        _previewScene?.Dispose();
+        _previewScene = null;
+        _previewStyle = null;
         StylePreviewCanvas.Child = null;
-        foreach (var image in _previewImages.Values)
-        {
-            image?.Dispose();
-        }
-
-        _previewImages.Clear();
+        _previewMedia.Reset();
     }
 
     private async void OnImportStyleClick(object? sender, RoutedEventArgs e)
@@ -745,7 +769,6 @@ public partial class SplashSettingsPage : SettingsPageBase
         RefreshStyleList();
         Plugin.Settings.CustomStyleFileName = savedFileName;
         SyncStyleSelection();
-        RenderStylePreview();
     }
 
     private async void OnExportStyleClick(object? sender, RoutedEventArgs e)
@@ -792,7 +815,6 @@ public partial class SplashSettingsPage : SettingsPageBase
         RefreshStyleList();
         Plugin.Settings.CustomStyleFileName = fileName;
         SyncStyleSelection();
-        RenderStylePreview();
     }
 
     private void OnOpenStyleFolderClick(object? sender, RoutedEventArgs e)
@@ -810,6 +832,100 @@ public partial class SplashSettingsPage : SettingsPageBase
         {
             StyleStatusText.Text = $"无法打开样式目录：{exception.Message}";
         }
+    }
+
+    private async void OnDeleteStyleClick(object? sender, RoutedEventArgs e)
+    {
+        var entry = SelectedStyleEntry;
+        if (entry == null)
+        {
+            StyleStatusText.Text = "请先选择要删除的样式。";
+            return;
+        }
+
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        var confirmed = await ConfirmAsync(owner, "删除样式",
+            $"确定要删除样式「{entry.DisplayName}」（{entry.FileName}）吗？此操作不可恢复。");
+        if (!confirmed)
+        {
+            return;
+        }
+
+        if (!CustomSplashStyleStore.TryDelete(entry.FileName, out var error))
+        {
+            StyleStatusText.Text = $"删除失败：{error}";
+            return;
+        }
+
+        var deletedCurrent = string.Equals(Plugin.Settings.CustomStyleFileName, entry.FileName,
+            StringComparison.OrdinalIgnoreCase);
+        if (deletedCurrent)
+        {
+            Plugin.Settings.CustomStyleFileName = "";
+        }
+
+        RefreshStyleList();
+        if (deletedCurrent && _styleEntries.Count > 0)
+        {
+            Plugin.Settings.CustomStyleFileName = _styleEntries[0].FileName;
+            SyncStyleSelection();
+        }
+
+        StyleStatusText.Text = $"已删除样式：「{entry.DisplayName}」。";
+    }
+
+    /// <summary>显示一个简单的确认窗口，返回用户是否点击了确认按钮。</summary>
+    private static async Task<bool> ConfirmAsync(Window? owner, string title, string message)
+    {
+        var confirmed = false;
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 420,
+            Height = 200,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = owner != null
+                ? WindowStartupLocation.CenterOwner
+                : WindowStartupLocation.CenterScreen
+        };
+
+        var confirmButton = new Button { Content = "删除", IsDefault = true };
+        var cancelButton = new Button { Content = "取消", IsCancel = true };
+        confirmButton.Click += (_, _) =>
+        {
+            confirmed = true;
+            dialog.Close();
+        };
+        cancelButton.Click += (_, _) => dialog.Close();
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { cancelButton, confirmButton }
+                }
+            }
+        };
+
+        if (owner != null)
+        {
+            await dialog.ShowDialog(owner);
+        }
+        else
+        {
+            dialog.Show();
+        }
+
+        return confirmed;
     }
 
     private async void OnBrowsePhotoshopImageClick(object? sender, RoutedEventArgs e)

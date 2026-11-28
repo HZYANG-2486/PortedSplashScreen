@@ -14,6 +14,29 @@ public static class StyleImageLoader
     public static async Task<Bitmap?> LoadAsync(string? key,
         CancellationToken cancellationToken = default)
     {
+        var path = await ResolveLocalPathAsync(key, cancellationToken);
+        if (path == null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return new Bitmap(path);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 把图片引用解析为本地可读取的文件路径：本地文件直接使用，http/https 由
+    /// <see cref="RemoteImageProvider"/> 下载并缓存。无法解析时返回 <see langword="null"/>。
+    /// </summary>
+    public static async Task<string?> ResolveLocalPathAsync(string? key,
+        CancellationToken cancellationToken = default)
+    {
         if (string.IsNullOrWhiteSpace(key))
         {
             return null;
@@ -21,23 +44,15 @@ public static class StyleImageLoader
 
         try
         {
-            string? path;
             if (RemoteImageProvider.IsRemote(key))
             {
-                path = await RemoteImageProvider.ResolveAsync(key, cancellationToken);
-            }
-            else
-            {
-                path = Path.IsPathRooted(key)
-                    ? key
-                    : Path.Combine(CustomSplashStyleStore.GetDirectory(), key);
-                if (!File.Exists(path))
-                {
-                    path = null;
-                }
+                return await RemoteImageProvider.ResolveAsync(key, cancellationToken);
             }
 
-            return path == null ? null : new Bitmap(path);
+            var path = Path.IsPathRooted(key)
+                ? key
+                : Path.Combine(CustomSplashStyleStore.GetDirectory(), key);
+            return File.Exists(path) ? path : null;
         }
         catch (Exception)
         {

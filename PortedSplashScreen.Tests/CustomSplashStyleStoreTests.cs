@@ -165,4 +165,43 @@ public sealed class CustomSplashStyleStoreTests : IDisposable
         Assert.Contains(style.Elements, e => e.Kind == CustomSplashElement.KindProgress);
         Assert.Null(CustomSplashStyleSerializer.Validate(style));
     }
+
+    [Fact]
+    public void TryDelete_RemovesExistingFile()
+    {
+        Assert.True(CustomSplashStyleStore.TryCreateStyle("待删除", out _, out var fileName, out _));
+        Assert.NotNull(fileName);
+        var path = Path.Combine(_root, fileName!);
+        Assert.True(File.Exists(path));
+
+        Assert.True(CustomSplashStyleStore.TryDelete(fileName, out var error), error);
+        Assert.False(File.Exists(path));
+    }
+
+    [Fact]
+    public void TryDelete_MissingFileFails()
+    {
+        Directory.CreateDirectory(_root);
+
+        Assert.False(CustomSplashStyleStore.TryDelete("missing.json", out var error));
+        Assert.False(string.IsNullOrWhiteSpace(error));
+    }
+
+    [Fact]
+    public void TryDelete_RejectsInvalidName()
+    {
+        Assert.False(CustomSplashStyleStore.TryDelete("   ", out _));
+    }
+
+    [Theory]
+    [InlineData("a.gif", true)]
+    [InlineData("a.GIF", true)]
+    [InlineData("a.webp", true)]
+    [InlineData("a.png", false)]
+    [InlineData("a.mp4", false)]
+    [InlineData(null, false)]
+    public void IsAnimatedImageCandidate_DetectsGifAndWebp(string? path, bool expected)
+    {
+        Assert.Equal(expected, StyleMedia.IsAnimatedImageCandidate(path));
+    }
 }

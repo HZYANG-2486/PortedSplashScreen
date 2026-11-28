@@ -19,6 +19,7 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
     private VideoSplashPlayer? _videoPlayer;
     private NativeVideoOverlay? _nativeOverlay;
     private string? _pendingNativeVideoPath;
+    private string? _pendingNativeAnimatedPath;
     private double _imageCornerRadius;
     private bool _opened;
     private bool _assetsReleased;
@@ -47,6 +48,13 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
     private void OnOpened()
     {
         _opened = true;
+        if (_pendingNativeAnimatedPath is { } animatedPath)
+        {
+            _pendingNativeAnimatedPath = null;
+            StartAnimated(animatedPath);
+            return;
+        }
+
         if (_pendingNativeVideoPath is not { } path)
         {
             return;
@@ -57,12 +65,38 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
     }
 
     /// <summary>
+    /// 设置页预览时启动画面本身不会显示，需要手动跳过“等待窗口打开”的阶段，
+    /// 让视频/GIF 直接回退到内嵌播放器，避免预览里只有静态首帧或空白。
+    /// </summary>
+    internal void PreparePreview()
+    {
+        if (_opened)
+        {
+            return;
+        }
+
+        _opened = true;
+        if (_pendingNativeAnimatedPath is { } animatedPath)
+        {
+            _pendingNativeAnimatedPath = null;
+            StartAnimated(animatedPath);
+        }
+
+        if (_pendingNativeVideoPath is { } path)
+        {
+            _pendingNativeVideoPath = null;
+            StartVideo(path);
+        }
+    }
+
+    /// <summary>
     /// 释放动图/视频播放器。真实启动画面关闭时和设置页预览关闭时都会调用。
     /// </summary>
     internal void ReleaseSplashAssets()
     {
         _assetsReleased = true;
         _pendingNativeVideoPath = null;
+        _pendingNativeAnimatedPath = null;
         _nativeOverlay?.Dispose();
         _nativeOverlay = null;
         _imagePlayer?.Dispose();
@@ -120,6 +154,7 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
         _nativeOverlay?.Dispose();
         _nativeOverlay = null;
         _pendingNativeVideoPath = null;
+        _pendingNativeAnimatedPath = null;
 
         if (!File.Exists(path))
         {
@@ -136,6 +171,53 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
             }
 
             return StartVideo(path);
+        }
+
+        if (StyleMedia.IsAnimatedImageCandidate(path))
+        {
+            // 动图同样可以交给原生窗口播放，避免启动阶段 UI 线程繁忙导致动画停住
+            if (!_opened && UseNativePlayback)
+            {
+                _pendingNativeAnimatedPath = path;
+                return true;
+            }
+
+            return StartAnimated(path);
+        }
+
+        var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path,
+            Plugin.Instance?.Settings.UseRenderThreadPlayback == true);
+        if (player != null)
+        {
+            _imagePlayer = player;
+            return true;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            SplashImageControl.Source = new Bitmap(stream);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 播放 GIF / 动态 WebP：优先尝试原生窗口，失败时回退到 Avalonia 内嵌播放。
+    /// </summary>
+    private bool StartAnimated(string path)
+    {
+        if (UseNativePlayback)
+        {
+            _nativeOverlay = NativeVideoOverlayHost.TryCreateAnimated(this, SplashImageControl,
+                path, _imageCornerRadius);
+            if (_nativeOverlay != null)
+            {
+                return true;
+            }
         }
 
         var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path,

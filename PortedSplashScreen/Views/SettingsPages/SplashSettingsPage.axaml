@@ -41,9 +41,16 @@
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 
+            <TextBlock x:Name="SplashKindHintText"
+                       Margin="0,0,0,4"
+                       FontSize="12"
+                       TextWrapping="Wrap"
+                       Classes="l-instructive"
+                       IsVisible="False" />
+
             <!-- 自定义样式（JSON） -->
             <controls:SettingsExpander Header="自定义样式"
-                                       Description="从 JSON 样式文件加载启动画面。可导入他人分享的样式，或导出一份模板后自行编辑；下方预览与真实启动画面使用同一渲染器。修改后需重启应用生效。"
+                                       Description="从 JSON 样式文件加载启动画面。可导入他人分享的样式，或导出一份模板后自行编辑；下方预览与真实启动画面使用同一渲染器，支持 GIF、动态 WebP 与视频（视频需要 FFmpeg）。修改后需重启应用生效。"
                                        IconSource="{ci:FluentIconSource &#xE8A5;}">
                 <controls:SettingsExpander.IsVisible>
                     <Binding Path="Plugin.Settings.SplashKind" Converter="{x:Static ObjectConverters.Equal}">
@@ -53,7 +60,7 @@
                     </Binding>
                 </controls:SettingsExpander.IsVisible>
                 <StackPanel Spacing="8" Margin="0,4,0,0">
-                    <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto">
+                    <Grid ColumnDefinitions="*,Auto">
                         <ComboBox x:Name="StyleBox" HorizontalAlignment="Stretch"
                                   PlaceholderText="选择一个样式文件">
                             <ComboBox.ItemTemplate>
@@ -62,19 +69,16 @@
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
-                        <Button Grid.Column="1" Margin="8,0,0,0" Content="导入…"
-                                Click="OnImportStyleClick" />
-                        <Button Grid.Column="2" Margin="8,0,0,0" Content="导出…"
-                                Click="OnExportStyleClick" />
-                        <Button Grid.Column="3" Margin="8,0,0,0" Content="生成模板"
-                                Click="OnCreateSampleStyleClick" />
-                        <Button Grid.Column="4" Margin="8,0,0,0" Content="打开文件夹"
-                                Click="OnOpenStyleFolderClick" />
+                        <Button Grid.Column="1" Margin="8,0,0,0" Content="编辑样式…"
+                                Click="OnEditStyleClick" />
                     </Grid>
-                    <Button Content="编辑样式…" HorizontalAlignment="Left" Click="OnEditStyleClick" />
-                    <ci:Field Label="预览进度">
-                        <Slider x:Name="StylePreviewProgress" Minimum="0" Maximum="100" Value="40" />
-                    </ci:Field>
+                    <WrapPanel>
+                        <Button Content="导入…" Margin="0,0,8,8" Click="OnImportStyleClick" />
+                        <Button Content="导出…" Margin="0,0,8,8" Click="OnExportStyleClick" />
+                        <Button Content="生成模板" Margin="0,0,8,8" Click="OnCreateSampleStyleClick" />
+                        <Button Content="打开文件夹" Margin="0,0,8,8" Click="OnOpenStyleFolderClick" />
+                        <Button Content="删除样式…" Margin="0,0,8,8" Click="OnDeleteStyleClick" />
+                    </WrapPanel>
                     <Border Height="300" CornerRadius="8" ClipToBounds="True" Background="#11808080">
                         <Viewbox Stretch="Uniform" Margin="8">
                             <Border x:Name="StylePreviewCanvas" />

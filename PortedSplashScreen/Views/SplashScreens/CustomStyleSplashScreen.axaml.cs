@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using ClassIsland.Core;
 using ClassIsland.Core.Abstractions.Services;
@@ -20,7 +19,8 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
     public ISplashService SplashService { get; }
 
     private readonly CustomSplashStyle _style;
-    private readonly Dictionary<string, Bitmap?> _imageCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly CustomSplashMediaSource _media;
+    private CustomSplashScene? _scene;
     private DispatcherTimer? _timer;
     private string? _lastStatus;
     private int _lastPercent = -1;
@@ -30,6 +30,9 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         SplashService = splashService;
         _style = CustomSplashStyleStore.Load(Plugin.Instance?.Settings.CustomStyleFileName)
                  ?? CustomSplashStyleStore.CreateSample();
+        _media = new CustomSplashMediaSource(
+            () => Plugin.Instance?.Settings.FfmpegPath,
+            () => Plugin.Instance?.Settings.UseRenderThreadPlayback == true);
 
         InitializeComponent();
 
@@ -38,7 +41,7 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         RootHost.Width = _style.Width;
         RootHost.Height = _style.Height;
 
-        Render();
+        RenderScene(attachMedia: false);
     }
 
     public override async Task StartSplash()
@@ -46,43 +49,12 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         await base.StartSplash();
         SplashTiming.MarkStarted();
 
-        await PreloadImagesAsync();
-        Render();
+        await _media.PreloadAsync(_style);
+        RenderScene(attachMedia: true);
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _timer.Tick += (_, _) => RefreshProgress();
         _timer.Start();
-    }
-
-    /// <summary>下载/读取样式中引用的图片，网络图片会缓存到插件目录。</summary>
-    private async Task PreloadImagesAsync()
-    {
-        foreach (var key in CollectImageKeys(_style).Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if (_imageCache.ContainsKey(key))
-            {
-                continue;
-            }
-
-            _imageCache[key] = await StyleImageLoader.LoadAsync(key);
-        }
-    }
-
-    private static IEnumerable<string> CollectImageKeys(CustomSplashStyle style)
-    {
-        if (!string.IsNullOrWhiteSpace(style.BackgroundImage))
-        {
-            yield return style.BackgroundImage;
-        }
-
-        foreach (var element in style.Elements)
-        {
-            if (element.Kind == CustomSplashElement.KindImage &&
-                !string.IsNullOrWhiteSpace(element.ImageKey))
-            {
-                yield return element.ImageKey;
-            }
-        }
     }
 
     public override async Task EndSplash()
@@ -92,62 +64,58 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         await base.EndSplash();
     }
 
-    /// <summary>预览关闭时释放图片缓存。</summary>
+    /// <summary>预览关闭时释放图片缓存与媒体播放器。</summary>
     public void ReleaseSplashAssets()
     {
         StopTimer();
-        foreach (var image in _imageCache.Values)
-        {
-            image?.Dispose();
-        }
-
-        _imageCache.Clear();
+        _scene?.Dispose();
+        _scene = null;
+        _media.Dispose();
         RootHost.Child = null;
     }
 
     private void RefreshProgress()
     {
         var status = SplashService.SplashStatus;
-        var percent = (int)Math.Round(SplashService.CurrentProgress);
+        var percent = Math.Clamp((int)Math.Round(SplashService.CurrentProgress), 0, 100);
         if (status == _lastStatus && percent == _lastPercent)
         {
             return;
         }
 
-        Render();
+        _lastStatus = status;
+        _lastPercent = percent;
+        _scene?.Update(percent / 100.0, BuildPlaceholders(status, percent));
     }
 
-    private void Render()
+    private void RenderScene(bool attachMedia)
     {
         var status = SplashService.SplashStatus;
         var percent = Math.Clamp((int)Math.Round(SplashService.CurrentProgress), 0, 100);
         _lastStatus = status;
         _lastPercent = percent;
 
-        RootHost.Child = CustomSplashStyleRenderer.Render(_style, new CustomSplashRenderContext
-        {
-            Progress = percent / 100.0,
-            ImageResolver = ResolveImage,
-            ShowImagePlaceholders = true,
-            Placeholders = new Dictionary<string, string?>
-            {
-                ["SplashStatus"] = status,
-                ["Progress"] = percent.ToString(),
-                ["Version"] = AppBase.AppVersion?.ToString() ?? "",
-                ["CodeName"] = AppBase.AppCodeName
-            }
-        });
+        var previous = _scene;
+        _scene = CustomSplashScene.Create(_style, percent / 100.0,
+            BuildPlaceholders(status, percent),
+            _media.ResolveImage,
+            attachMedia
+                ? (image, element, key) => _media.BindMedia(image,
+                    element?.Width ?? _style.Width, element?.Height ?? _style.Height, key)
+                : null);
+
+        RootHost.Child = _scene.Root;
+        previous?.Dispose();
     }
 
-    private IImage? ResolveImage(string? key)
-    {
-        if (string.IsNullOrWhiteSpace(key))
+    private static IReadOnlyDictionary<string, string?> BuildPlaceholders(string? status, int percent) =>
+        new Dictionary<string, string?>
         {
-            return null;
-        }
-
-        return _imageCache.TryGetValue(key, out var cached) ? cached : null;
-    }
+            ["SplashStatus"] = status,
+            ["Progress"] = percent.ToString(),
+            ["Version"] = AppBase.AppVersion?.ToString() ?? "",
+            ["CodeName"] = AppBase.AppCodeName
+        };
 
     private void StopTimer()
     {

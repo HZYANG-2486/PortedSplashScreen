@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using SkiaSharp;
 
 namespace PortedSplashScreen.Services;
 
@@ -28,7 +29,7 @@ public sealed class NativeVideoOverlay : IDisposable
     private readonly int _width;
     private readonly int _height;
     private readonly int _cornerRadius;
-    private readonly Process _process;
+    private readonly Process? _process;
     private readonly LatestFrameBuffer _latest;
     private readonly byte[] _pixels;
     private readonly byte[] _renderPixels;
@@ -51,8 +52,8 @@ public sealed class NativeVideoOverlay : IDisposable
     /// <summary>创建失败时的原因，便于诊断。</summary>
     public string FailureReason { get; private set; } = "";
 
-    private NativeVideoOverlay(Process process, int x, int y, int width, int height, int cornerRadius,
-        IntPtr parentHandle)
+    private NativeVideoOverlay(Process? process, string? animatedImagePath, int x, int y, int width,
+        int height, int cornerRadius, IntPtr parentHandle)
     {
         _process = process;
         _width = width;
@@ -64,8 +65,11 @@ public sealed class NativeVideoOverlay : IDisposable
         _latest = new LatestFrameBuffer(frameBytes);
         _wndProc = WindowProc;
 
-        _process.ErrorDataReceived += (_, _) => { };
-        _process.BeginErrorReadLine();
+        if (_process != null)
+        {
+            _process.ErrorDataReceived += (_, _) => { };
+            _process.BeginErrorReadLine();
+        }
 
         _windowThread = new Thread(() => RunWindowLoop(x, y, cornerRadius, parentHandle))
         {
@@ -77,7 +81,14 @@ public sealed class NativeVideoOverlay : IDisposable
         // 等待窗口创建，避免调用方在拿不到窗口时误以为播放已开始
         _windowReady.Wait(TimeSpan.FromSeconds(3));
 
-        _ = Task.Run(() => ReadLoopAsync(_cancellation.Token));
+        if (_process != null)
+        {
+            _ = Task.Run(() => ReadLoopAsync(_cancellation.Token));
+        }
+        else if (animatedImagePath != null)
+        {
+            _ = Task.Run(() => AnimatedImageLoopAsync(animatedImagePath, _cancellation.Token));
+        }
     }
 
     /// <summary>
@@ -157,7 +168,7 @@ public sealed class NativeVideoOverlay : IDisposable
                 return null;
             }
 
-            var overlay = new NativeVideoOverlay(process, screenX, screenY, width, height,
+            var overlay = new NativeVideoOverlay(process, null, screenX, screenY, width, height,
                 cornerRadius, ownerHandle);
             if (overlay._failed || overlay._hwnd == IntPtr.Zero)
             {
@@ -190,8 +201,121 @@ public sealed class NativeVideoOverlay : IDisposable
         }
     }
 
+    /// <summary>
+    /// 尝试用原生窗口播放 GIF / 动态 WebP。与视频实现共用同一套 GDI 绘制窗口，
+    /// 只是帧来源改为 SkiaSharp 逐帧解码，因此启动阶段 UI 线程繁忙时也能继续播放。
+    /// </summary>
+    public static NativeVideoOverlay? TryCreateAnimated(IntPtr ownerHandle, int screenX, int screenY,
+        int width, int height, int cornerRadius, string path)
+    {
+        if (!OperatingSystem.IsWindows() || ownerHandle == IntPtr.Zero ||
+            !File.Exists(path) || width < 1 || height < 1)
+        {
+            return null;
+        }
+
+        try
+        {
+            // 单帧 WebP/GIF 没有动画，交给普通图片控件即可，避免原生窗口盖住内容
+            using (var probe = SKCodec.Create(path))
+            {
+                if (probe == null || probe.FrameCount <= 1)
+                {
+                    return null;
+                }
+            }
+
+            var overlay = new NativeVideoOverlay(null, path, screenX, screenY, width, height,
+                cornerRadius, ownerHandle);
+            if (overlay._failed || overlay._hwnd == IntPtr.Zero)
+            {
+                overlay.Dispose();
+                return null;
+            }
+
+            return overlay;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task AnimatedImageLoopAsync(string path, CancellationToken cancellationToken)
+    {
+        SKCodec? codec = null;
+        SKBitmap? frame = null;
+        SKBitmap? scaled = null;
+        try
+        {
+            codec = SKCodec.Create(path);
+            if (codec == null || codec.FrameCount <= 1)
+            {
+                return;
+            }
+
+            frame = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height,
+                SKColorType.Bgra8888, SKAlphaType.Premul));
+            scaled = new SKBitmap(new SKImageInfo(_width, _height,
+                SKColorType.Bgra8888, SKAlphaType.Premul));
+            var rowBytes = _width * 4;
+            var index = 0;
+            while (!cancellationToken.IsCancellationRequested && !_disposed)
+            {
+                if (index == 0)
+                {
+                    // 循环回第一帧时清空上一轮残留像素
+                    frame.Erase(SKColors.Transparent);
+                }
+
+                var options = new SKCodecOptions(index, index - 1);
+                var result = codec.GetPixels(frame.Info, frame.GetPixels(), options);
+                if (result is not (SKCodecResult.Success or SKCodecResult.IncompleteInput))
+                {
+                    return;
+                }
+
+                using (var canvas = new SKCanvas(scaled))
+                {
+                    canvas.Clear(SKColors.Transparent);
+                    canvas.DrawBitmap(frame, new SKRect(0, 0, _width, _height));
+                }
+
+                var source = scaled.GetPixels();
+                for (var y = 0; y < _height; y++)
+                {
+                    Marshal.Copy(IntPtr.Add(source, y * scaled.RowBytes), _pixels, y * rowBytes,
+                        rowBytes);
+                }
+
+                _latest.Write(_pixels);
+
+                var duration = index < codec.FrameInfo.Length
+                    ? codec.FrameInfo[index].Duration
+                    : (int?)null;
+                await Task.Delay(AnimatedImageTiming.GetFrameDelay(duration), cancellationToken);
+                index = AnimatedImageTiming.GetNextFrameIndex(index, codec.FrameCount);
+            }
+        }
+        catch (Exception)
+        {
+            // 取消或文件损坏时结束播放，保留最后一帧
+        }
+        finally
+        {
+            scaled?.Dispose();
+            frame?.Dispose();
+            codec?.Dispose();
+        }
+    }
+
     private async Task ReadLoopAsync(CancellationToken cancellationToken)
     {
+        if (_process == null)
+        {
+            return;
+        }
+
         try
         {
             var output = _process.StandardOutput.BaseStream;
@@ -438,25 +562,28 @@ public sealed class NativeVideoOverlay : IDisposable
             PostMessageW(_hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
         }
 
-        try
+        if (_process != null)
         {
-            if (!_process.HasExited)
+            try
             {
-                _process.Kill(true);
+                if (!_process.HasExited)
+                {
+                    _process.Kill(true);
+                }
             }
-        }
-        catch (Exception)
-        {
-            // 进程可能已经退出
-        }
+            catch (Exception)
+            {
+                // 进程可能已经退出
+            }
 
-        try
-        {
-            _process.StandardInput.Close();
-        }
-        catch (Exception)
-        {
-            // 管道可能已经断开
+            try
+            {
+                _process.StandardInput.Close();
+            }
+            catch (Exception)
+            {
+                // 管道可能已经断开
+            }
         }
 
         if (_windowThread.IsAlive)
@@ -464,7 +591,7 @@ public sealed class NativeVideoOverlay : IDisposable
             _windowThread.Join(TimeSpan.FromSeconds(2));
         }
 
-        _process.Dispose();
+        _process?.Dispose();
         _cancellation.Dispose();
         _windowReady.Dispose();
     }
