@@ -26,6 +26,8 @@
     <Compile Include="..\PortedSplashScreen\Services\CarouselStepper.cs" Link="CarouselStepper.cs" />
     <Compile Include="..\PortedSplashScreen\Services\SplashAssetProvider.cs" Link="SplashAssetProvider.cs" />
     <Compile Include="..\PortedSplashScreen\Services\NativeOverlayGeometry.cs" Link="NativeOverlayGeometry.cs" />
+    <Compile Include="..\PortedSplashScreen\Services\CustomSplashStyleSerializer.cs" Link="CustomSplashStyleSerializer.cs" />
+    <Compile Include="..\PortedSplashScreen\Models\CustomSplashStyle.cs" Link="CustomSplashStyle.cs" />
   </ItemGroup>
 
   <ItemGroup>
