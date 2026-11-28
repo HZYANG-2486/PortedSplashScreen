@@ -12,6 +12,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using ClassIsland.Core;
 using ClassIsland.Core.Abstractions.Controls;
+using PortedSplashScreen.Views.Editors;
 using ClassIsland.Core.Abstractions.Services;
 using ClassIsland.Core.Attributes;
 using ClassIsland.Shared;
@@ -82,6 +83,13 @@ public partial class SplashSettingsPage : SettingsPageBase
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(Settings.SplashKind) &&
+            Plugin.Settings.SplashKind == 10 && !_creatingCustomStyle)
+        {
+            CreateCustomStyleFromEntry();
+            return;
+        }
+
         if (e.PropertyName == nameof(Settings.SplashKind))
         {
             // 切换样式时恢复该样式在原仓库中的默认圆角
@@ -501,11 +509,87 @@ public partial class SplashSettingsPage : SettingsPageBase
     private IReadOnlyList<CustomSplashStyleEntry> _styleEntries = [];
     private readonly Dictionary<string, Bitmap?> _previewImages = new(StringComparer.OrdinalIgnoreCase);
     private bool _syncingStyleSelection;
+    private bool _creatingCustomStyle;
+
+    /// <summary>选择“创建自定义样式…”时，新建样式文件并切到自定义样式。</summary>
+    private void CreateCustomStyleFromEntry()
+    {
+        _creatingCustomStyle = true;
+        try
+        {
+            if (!CustomSplashStyleStore.TryCreateStyle("自定义样式", out _, out var fileName, out var error) ||
+                fileName == null)
+            {
+                StyleStatusText.Text = $"创建样式失败：{error}";
+                if (Plugin.Settings.SplashKind == 10)
+                {
+                    Plugin.Settings.SplashKind = 9;
+                }
+
+                return;
+            }
+
+            Plugin.Settings.CustomStyleFileName = fileName;
+            Plugin.Settings.SplashKind = 9;
+            RefreshStyleList();
+            SyncStyleSelection();
+            RenderStylePreview();
+            StyleStatusText.Text = $"已创建样式：{fileName}。可点击“编辑样式…”打开设计器。";
+        }
+        finally
+        {
+            _creatingCustomStyle = false;
+        }
+    }
+
+    private async void OnEditStyleClick(object? sender, RoutedEventArgs e)
+    {
+        var entry = SelectedStyleEntry;
+        string fileName;
+        CustomSplashStyle style;
+        if (entry != null)
+        {
+            fileName = entry.FileName;
+            style = entry.Style;
+        }
+        else
+        {
+            style = CustomSplashStyleStore.CreateSample();
+            if (!CustomSplashStyleStore.TrySave(style, "示例样式.json", out var saved, out var error) ||
+                saved == null)
+            {
+                StyleStatusText.Text = $"无法创建可编辑的样式：{error}";
+                return;
+            }
+
+            fileName = saved;
+            Plugin.Settings.CustomStyleFileName = fileName;
+            RefreshStyleList();
+            SyncStyleSelection();
+        }
+
+        var editor = new CustomStyleEditorWindow(style, fileName);
+        var owner = TopLevel.GetTopLevel(this) as Window;
+        if (owner != null)
+        {
+            await editor.ShowDialog(owner);
+        }
+        else
+        {
+            editor.Show();
+        }
+
+        RefreshStyleList();
+        SyncStyleSelection();
+        RenderStylePreview();
+        StyleStatusText.Text = "设计器已关闭，预览已刷新。";
+    }
 
     /// <summary>重新扫描样式目录并同步选中项。</summary>
     private void RefreshStyleList()
     {
         _styleEntries = CustomSplashStyleStore.List();
+        ClearPreviewImages();
         _syncingStyleSelection = true;
         StyleBox.ItemsSource = _styleEntries;
         _syncingStyleSelection = false;
@@ -535,6 +619,7 @@ public partial class SplashSettingsPage : SettingsPageBase
         var entry = SelectedStyleEntry;
         if (entry != null)
         {
+            ClearPreviewImages();
             Plugin.Settings.CustomStyleFileName = entry.FileName;
         }
 
@@ -550,7 +635,6 @@ public partial class SplashSettingsPage : SettingsPageBase
         var style = entry?.Style ?? CustomSplashStyleStore.CreateSample();
         var progress = Math.Clamp(StylePreviewProgress.Value, 0, 100) / 100.0;
 
-        ClearPreviewImages();
         StylePreviewCanvas.Width = style.Width;
         StylePreviewCanvas.Height = style.Height;
         StylePreviewCanvas.Child = CustomSplashStyleRenderer.Render(style, new CustomSplashRenderContext
@@ -570,6 +654,43 @@ public partial class SplashSettingsPage : SettingsPageBase
         StyleStatusText.Text = entry == null
             ? "还没有可用的样式文件，当前预览的是内置模板。点击“生成模板”写入样式目录，或点击“导入…”选择他人分享的样式。"
             : $"正在预览「{entry.DisplayName}」：画布 {style.Width:0}×{style.Height:0}，共 {style.Elements.Count} 个元素。样式文件位于 Styles 目录。";
+
+        _ = LoadPreviewImagesAsync(style);
+    }
+
+    /// <summary>后台加载样式中缺失的图片（含网络图片），加载完成后重绘预览。</summary>
+    private async Task LoadPreviewImagesAsync(CustomSplashStyle style)
+    {
+        var keys = new List<string>();
+        if (!string.IsNullOrWhiteSpace(style.BackgroundImage))
+        {
+            keys.Add(style.BackgroundImage);
+        }
+
+        keys.AddRange(style.Elements
+            .Where(e => e.Kind == CustomSplashElement.KindImage && !string.IsNullOrWhiteSpace(e.ImageKey))
+            .Select(e => e.ImageKey));
+
+        var changed = false;
+        foreach (var key in keys.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (_previewImages.ContainsKey(key))
+            {
+                continue;
+            }
+
+            var bitmap = await StyleImageLoader.LoadAsync(key);
+            if (!_previewImages.ContainsKey(key))
+            {
+                _previewImages[key] = bitmap;
+                changed = changed || bitmap != null;
+            }
+        }
+
+        if (changed)
+        {
+            await Dispatcher.UIThread.InvokeAsync(RenderStylePreview);
+        }
     }
 
     private IImage? ResolvePreviewImage(string? key)
@@ -579,42 +700,12 @@ public partial class SplashSettingsPage : SettingsPageBase
             return null;
         }
 
-        if (_previewImages.TryGetValue(key, out var cached))
-        {
-            return cached;
-        }
-
-        Bitmap? bitmap = null;
-        try
-        {
-            if (Uri.TryCreate(key, UriKind.Absolute, out var uri) &&
-                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-            {
-                // 预览不等待网络，网络图片在真实启动时按占位处理
-                bitmap = null;
-            }
-            else
-            {
-                var path = Path.IsPathRooted(key)
-                    ? key
-                    : Path.Combine(CustomSplashStyleStore.GetDirectory(), key);
-                if (File.Exists(path))
-                {
-                    bitmap = new Bitmap(path);
-                }
-            }
-        }
-        catch (Exception)
-        {
-            bitmap = null;
-        }
-
-        _previewImages[key] = bitmap;
-        return bitmap;
+        return _previewImages.TryGetValue(key, out var cached) ? cached : null;
     }
 
     private void ClearPreviewImages()
     {
+        StylePreviewCanvas.Child = null;
         foreach (var image in _previewImages.Values)
         {
             image?.Dispose();

@@ -36,6 +36,7 @@
                         <ComboBoxItem>Adobe Photoshop</ComboBoxItem>
                         <ComboBoxItem>ALLS</ComboBoxItem>
                         <ComboBoxItem>自定义样式</ComboBoxItem>
+                        <ComboBoxItem>创建自定义样式…</ComboBoxItem>
                     </ComboBox>
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
@@ -70,6 +71,7 @@
                         <Button Grid.Column="4" Margin="8,0,0,0" Content="打开文件夹"
                                 Click="OnOpenStyleFolderClick" />
                     </Grid>
+                    <Button Content="编辑样式…" HorizontalAlignment="Left" Click="OnEditStyleClick" />
                     <ci:Field Label="预览进度">
                         <Slider x:Name="StylePreviewProgress" Minimum="0" Maximum="100" Value="40" />
                     </ci:Field>

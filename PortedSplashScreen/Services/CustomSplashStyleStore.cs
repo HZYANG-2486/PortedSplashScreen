@@ -298,6 +298,135 @@ public static class CustomSplashStyleStore
         ]
     };
 
+    /// <summary>新建样式的初始内容：深色画布、标题、状态文字与进度条。</summary>
+    public static CustomSplashStyle CreateBlank(string name) => new()
+    {
+        Id = Guid.NewGuid().ToString("N"),
+        Name = name,
+        Width = 960,
+        Height = 540,
+        BackgroundColor = "#FF202020",
+        Elements =
+        [
+            new CustomSplashElement
+            {
+                Kind = CustomSplashElement.KindText,
+                X = 80,
+                Y = 180,
+                Width = 800,
+                Height = 88,
+                Text = "ClassIsland",
+                FontSize = 56,
+                FontWeight = "Bold",
+                Foreground = "#FFFFFFFF"
+            },
+            new CustomSplashElement
+            {
+                Kind = CustomSplashElement.KindText,
+                X = 80,
+                Y = 280,
+                Width = 800,
+                Height = 36,
+                Text = "{SplashStatus}",
+                FontSize = 20,
+                Foreground = "#FFB0B0B0"
+            },
+            new CustomSplashElement
+            {
+                Kind = CustomSplashElement.KindProgress,
+                X = 80,
+                Y = 452,
+                Width = 800,
+                Height = 8,
+                Foreground = "#FF4CC2FF",
+                TrackColor = "#33FFFFFF",
+                CornerRadius = 4
+            }
+        ]
+    };
+
+    /// <summary>
+    /// 新建一个样式并写入样式目录，文件名冲突时自动加序号。
+    /// </summary>
+    public static bool TryCreateStyle(string baseName, out CustomSplashStyle? style,
+        out string? fileName, out string? error)
+    {
+        style = null;
+        fileName = null;
+        error = null;
+
+        for (var index = 1; index <= 100; index++)
+        {
+            var name = index == 1 ? baseName : $"{baseName}-{index}";
+            var candidate = NormalizeFileName(name, null);
+            if (candidate == null)
+            {
+                error = "样式名称无效。";
+                return false;
+            }
+
+            var path = Path.Combine(GetDirectory(), candidate);
+            if (File.Exists(path))
+            {
+                continue;
+            }
+
+            var created = CreateBlank(name);
+            if (!TrySave(created, candidate, out var saved, out error) || saved == null)
+            {
+                return false;
+            }
+
+            style = created;
+            fileName = saved;
+            return true;
+        }
+
+        error = "同名样式过多。";
+        return false;
+    }
+
+    /// <summary>
+    /// 把图片复制到样式目录的 Images 子目录，返回样式内使用的相对路径。
+    /// </summary>
+    public static bool TryImportImage(string sourcePath, out string? relativePath, out string? error)
+    {
+        relativePath = null;
+        error = null;
+
+        try
+        {
+            if (!File.Exists(sourcePath))
+            {
+                error = "图片文件不存在。";
+                return false;
+            }
+
+            var imagesDirectory = Path.Combine(GetDirectory(), "Images");
+            Directory.CreateDirectory(imagesDirectory);
+
+            var sourceName = Path.GetFileName(sourcePath);
+            var stem = Path.GetFileNameWithoutExtension(sourceName);
+            var extension = Path.GetExtension(sourceName);
+            var candidate = sourceName;
+            var index = 2;
+            while (File.Exists(Path.Combine(imagesDirectory, candidate)))
+            {
+                candidate = $"{stem}-{index}{extension}";
+                index++;
+            }
+
+            File.Copy(sourcePath, Path.Combine(imagesDirectory, candidate));
+            relativePath = "Images/" + candidate;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
     private static string EnsureDirectory()
     {
         Directory.CreateDirectory(RootDirectory);

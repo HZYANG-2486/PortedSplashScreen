@@ -61,7 +61,7 @@ public static class CustomSplashStyleRenderer
 
         foreach (var element in style.Elements.OrderBy(e => e.Layer))
         {
-            var control = CreateElement(element, context);
+            var control = RenderElement(element, context);
             Canvas.SetLeft(control, element.X);
             Canvas.SetTop(control, element.Y);
             canvas.Children.Add(control);
@@ -70,8 +70,12 @@ public static class CustomSplashStyleRenderer
         return canvas;
     }
 
-    private static Control CreateElement(CustomSplashElement element, CustomSplashRenderContext context)
+    /// <summary>渲染单个元素，设计器用它逐个摆放控件。</summary>
+    public static Control RenderElement(CustomSplashElement element, CustomSplashRenderContext? context = null)
     {
+        ArgumentNullException.ThrowIfNull(element);
+        context ??= new CustomSplashRenderContext();
+
         var control = element.Kind switch
         {
             CustomSplashElement.KindImage => CreateImage(element, context),

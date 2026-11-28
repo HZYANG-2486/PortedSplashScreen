@@ -1,3 +1,4 @@
+using PortedSplashScreen.Models;
 using PortedSplashScreen.Services;
 
 namespace PortedSplashScreen.Tests;
@@ -119,5 +120,49 @@ public sealed class CustomSplashStyleStoreTests : IDisposable
 
         Assert.NotNull(path);
         Assert.Equal(Path.Combine(_root, "outside.json"), path);
+    }
+
+    [Fact]
+    public void TryCreateStyle_UniquifiesName()
+    {
+        Assert.True(CustomSplashStyleStore.TryCreateStyle("新样式", out var first, out var firstFile,
+            out var error), error);
+        Assert.True(CustomSplashStyleStore.TryCreateStyle("新样式", out var second, out var secondFile,
+            out error), error);
+
+        Assert.Equal("新样式.json", firstFile);
+        Assert.Equal("新样式-2.json", secondFile);
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.NotEqual(first!.Id, second!.Id);
+        Assert.True(File.Exists(Path.Combine(_root, firstFile!)));
+        Assert.True(File.Exists(Path.Combine(_root, secondFile!)));
+    }
+
+    [Fact]
+    public void TryImportImage_CopiesIntoImagesFolderAndUniquifies()
+    {
+        var source = Path.Combine(_root, "源图.png");
+        Directory.CreateDirectory(_root);
+        File.WriteAllBytes(source, [1, 2, 3]);
+
+        Assert.True(CustomSplashStyleStore.TryImportImage(source, out var first, out var error), error);
+        Assert.True(CustomSplashStyleStore.TryImportImage(source, out var second, out error), error);
+
+        Assert.Equal("Images/源图.png", first);
+        Assert.Equal("Images/源图-2.png", second);
+        Assert.True(File.Exists(Path.Combine(_root, "Images", "源图.png")));
+        Assert.True(File.Exists(Path.Combine(_root, "Images", "源图-2.png")));
+    }
+
+    [Fact]
+    public void CreateBlank_ContainsTextAndProgressAndPassesValidation()
+    {
+        var style = CustomSplashStyleStore.CreateBlank("空白样式");
+
+        Assert.Equal("空白样式", style.Name);
+        Assert.Contains(style.Elements, e => e.Kind == CustomSplashElement.KindText);
+        Assert.Contains(style.Elements, e => e.Kind == CustomSplashElement.KindProgress);
+        Assert.Null(CustomSplashStyleSerializer.Validate(style));
     }
 }

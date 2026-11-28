@@ -27,6 +27,11 @@ public partial class Settings : ObservableObject
     /// </summary>
     [ObservableProperty] private string _customStyleFileName = "";
 
+    /// <summary>
+    /// 自定义样式设计器的画布外底色，便于看清透明/深色样式。
+    /// </summary>
+    [ObservableProperty] private Color _customStyleEditorBackgroundColor = Color.Parse("#FF2B2B2B");
+
     [ObservableProperty] private bool _isCustomAndroidStudioSplashImageEnabled = false;
 
     [ObservableProperty] private string _customAndroidStudioSplashImagePath = "";

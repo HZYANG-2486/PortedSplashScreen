@@ -1,0 +1,87 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:controls="clr-namespace:FluentAvalonia.UI.Controls;assembly=FluentAvalonia"
+        mc:Ignorable="d"
+        x:Class="PortedSplashScreen.Views.Editors.CustomStyleEditorWindow"
+        Title="自定义启动画面设计器"
+        Width="1180" Height="760"
+        WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="Auto,*">
+        <Border Grid.Row="0" Padding="12,8" Background="#F3F3F3" BorderBrush="#DDDDDD"
+                BorderThickness="0,0,0,1">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+                <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <TextBlock Text="设计器" FontWeight="SemiBold" FontSize="15"
+                               VerticalAlignment="Center" />
+                    <TextBlock x:Name="StylePathText" FontSize="12" Foreground="#666666"
+                               VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="StatusText" Grid.Column="1" Margin="16,0" VerticalAlignment="Center"
+                           FontSize="12" Foreground="#666666" TextTrimming="CharacterEllipsis" />
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                    <Button Content="保存" Click="OnSaveClick" />
+                    <Button Content="导出…" Click="OnExportClick" />
+                    <Button Content="关闭" Click="OnCloseClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" ColumnDefinitions="300,*">
+            <Border Grid.Column="0" Background="#FAFAFA" BorderBrush="#DDDDDD" BorderThickness="0,0,1,0">
+                <ScrollViewer>
+                    <StackPanel Margin="12" Spacing="10">
+                        <TextBlock Text="添加控件" FontWeight="SemiBold" />
+                        <TextBlock Text="拖拽到画布，或直接点击添加到画布中央。" FontSize="11"
+                                   Foreground="#777777" TextWrapping="Wrap" />
+                        <UniformGrid Columns="2">
+                            <Button Content="文字" Tag="text" Margin="0,0,4,4"
+                                    PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
+                            <Button Content="图片" Tag="image" Margin="4,0,0,4"
+                                    PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
+                            <Button Content="图形" Tag="shape" Margin="0,0,4,0"
+                                    PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
+                            <Button Content="进度条" Tag="progress" Margin="4,0,0,0"
+                                    PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
+                        </UniformGrid>
+
+                        <Separator />
+                        <TextBlock Text="整体设置" FontWeight="SemiBold" />
+                        <Grid ColumnDefinitions="64,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+                              RowSpacing="6">
+                            <TextBlock Text="名称" VerticalAlignment="Center" />
+                            <TextBox x:Name="StyleNameBox" Grid.Column="1" Margin="0"
+                                     TextChanged="OnStyleNameChanged" />
+                            <TextBlock Grid.Row="1" Text="画布宽" VerticalAlignment="Center" />
+                            <controls:NumberBox x:Name="CanvasWidthBox" Grid.Row="1" Grid.Column="1"
+                                                SpinButtonPlacementMode="Compact" />
+                            <TextBlock Grid.Row="2" Text="画布高" VerticalAlignment="Center" />
+                            <controls:NumberBox x:Name="CanvasHeightBox" Grid.Row="2" Grid.Column="1"
+                                                SpinButtonPlacementMode="Compact" />
+                            <TextBlock Grid.Row="3" Text="画布底色" VerticalAlignment="Center" />
+                            <ColorPicker x:Name="CanvasColorPicker" Grid.Row="3" Grid.Column="1"
+                                         Margin="0" HorizontalAlignment="Left" />
+                            <TextBlock Grid.Row="4" Text="编辑区底色" VerticalAlignment="Center" />
+                            <ColorPicker x:Name="EditorColorPicker" Grid.Row="4" Grid.Column="1"
+                                         Margin="0" HorizontalAlignment="Left" />
+                        </Grid>
+
+                        <Separator />
+                        <TextBlock Text="选中元素" FontWeight="SemiBold" />
+                        <StackPanel x:Name="ElementSettingsHost" Spacing="8" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto"
+                          VerticalScrollBarVisibility="Auto" Background="#ECECEC">
+                <Border x:Name="EditorBackground" Margin="32" Padding="0" BorderBrush="#888888"
+                        BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <Canvas x:Name="DesignCanvas" DragDrop.AllowDrop="True"
+                            DragDrop.DragOver="OnCanvasDragOver" DragDrop.Drop="OnCanvasDrop" />
+                </Border>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Window>

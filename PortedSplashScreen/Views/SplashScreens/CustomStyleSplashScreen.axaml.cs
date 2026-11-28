@@ -46,9 +46,43 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         await base.StartSplash();
         SplashTiming.MarkStarted();
 
+        await PreloadImagesAsync();
+        Render();
+
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _timer.Tick += (_, _) => RefreshProgress();
         _timer.Start();
+    }
+
+    /// <summary>下载/读取样式中引用的图片，网络图片会缓存到插件目录。</summary>
+    private async Task PreloadImagesAsync()
+    {
+        foreach (var key in CollectImageKeys(_style).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (_imageCache.ContainsKey(key))
+            {
+                continue;
+            }
+
+            _imageCache[key] = await StyleImageLoader.LoadAsync(key);
+        }
+    }
+
+    private static IEnumerable<string> CollectImageKeys(CustomSplashStyle style)
+    {
+        if (!string.IsNullOrWhiteSpace(style.BackgroundImage))
+        {
+            yield return style.BackgroundImage;
+        }
+
+        foreach (var element in style.Elements)
+        {
+            if (element.Kind == CustomSplashElement.KindImage &&
+                !string.IsNullOrWhiteSpace(element.ImageKey))
+            {
+                yield return element.ImageKey;
+            }
+        }
     }
 
     public override async Task EndSplash()
@@ -112,41 +146,7 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
             return null;
         }
 
-        if (_imageCache.TryGetValue(key, out var cached))
-        {
-            return cached;
-        }
-
-        Bitmap? bitmap = null;
-        try
-        {
-            var path = ResolveImagePath(key);
-            if (path != null && File.Exists(path))
-            {
-                bitmap = new Bitmap(path);
-            }
-        }
-        catch (Exception)
-        {
-            bitmap = null;
-        }
-
-        _imageCache[key] = bitmap;
-        return bitmap;
-    }
-
-    /// <summary>相对路径按样式目录解析；网络地址暂不加载，显示占位块。</summary>
-    private static string? ResolveImagePath(string key)
-    {
-        if (Uri.TryCreate(key, UriKind.Absolute, out var uri) &&
-            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-        {
-            return null;
-        }
-
-        return Path.IsPathRooted(key)
-            ? key
-            : Path.Combine(CustomSplashStyleStore.RootDirectory, key);
+        return _imageCache.TryGetValue(key, out var cached) ? cached : null;
     }
 
     private void StopTimer()
