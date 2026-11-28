@@ -1,0 +1,221 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Layout;
+using Avalonia.Media;
+using PortedSplashScreen.Models;
+
+namespace PortedSplashScreen.Services;
+
+/// <summary>样式渲染所需的运行时数据。</summary>
+public sealed class CustomSplashRenderContext
+{
+    /// <summary>占位符取值，例如 SplashStatus、Version。</summary>
+    public IReadOnlyDictionary<string, string?> Placeholders { get; init; } =
+        new Dictionary<string, string?>();
+
+    /// <summary>当前启动进度，0~1，用于进度条元素。</summary>
+    public double Progress { get; init; }
+
+    /// <summary>按 <see cref="CustomSplashElement.ImageKey"/> 提供图片；返回 null 视为缺图。</summary>
+    public Func<string?, IImage?>? ImageResolver { get; init; }
+
+    /// <summary>缺图时是否绘制占位块，设计器预览时建议开启。</summary>
+    public bool ShowImagePlaceholders { get; init; } = true;
+}
+
+/// <summary>
+/// 把 <see cref="CustomSplashStyle"/> 渲染为 Avalonia 控件树。预览与真正的启动画面共用这一实现，
+/// 保证“设计器里看到的”和“启动时显示的”一致。
+/// </summary>
+public static class CustomSplashStyleRenderer
+{
+    /// <summary>渲染整张样式画布。</summary>
+    public static Control Render(CustomSplashStyle style, CustomSplashRenderContext? context = null)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        context ??= new CustomSplashRenderContext();
+
+        var canvas = new Canvas
+        {
+            Width = Math.Max(1, style.Width),
+            Height = Math.Max(1, style.Height),
+            ClipToBounds = true,
+            Background = ParseBrush(style.BackgroundColor, Brushes.White)
+        };
+
+        if (!string.IsNullOrWhiteSpace(style.BackgroundImage))
+        {
+            var background = new Image
+            {
+                Width = canvas.Width,
+                Height = canvas.Height,
+                Stretch = Stretch.UniformToFill,
+                IsHitTestVisible = false,
+                Source = context.ImageResolver?.Invoke(style.BackgroundImage)
+            };
+            Canvas.SetLeft(background, 0);
+            Canvas.SetTop(background, 0);
+            canvas.Children.Add(background);
+        }
+
+        foreach (var element in style.Elements.OrderBy(e => e.Layer))
+        {
+            var control = CreateElement(element, context);
+            Canvas.SetLeft(control, element.X);
+            Canvas.SetTop(control, element.Y);
+            canvas.Children.Add(control);
+        }
+
+        return canvas;
+    }
+
+    private static Control CreateElement(CustomSplashElement element, CustomSplashRenderContext context)
+    {
+        var control = element.Kind switch
+        {
+            CustomSplashElement.KindImage => CreateImage(element, context),
+            CustomSplashElement.KindShape => CreateShape(element),
+            CustomSplashElement.KindProgress => CreateProgress(element, context),
+            _ => CreateText(element, context)
+        };
+
+        control.Width = Math.Max(0, element.Width);
+        control.Height = Math.Max(0, element.Height);
+        control.Opacity = Math.Clamp(double.IsNaN(element.Opacity) ? 1 : element.Opacity, 0, 1);
+        control.IsHitTestVisible = false;
+
+        if (Math.Abs(element.Rotation) > 0.01)
+        {
+            control.RenderTransform = new RotateTransform(element.Rotation);
+            control.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+        }
+
+        return control;
+    }
+
+    private static Control CreateText(CustomSplashElement element, CustomSplashRenderContext context)
+    {
+        var text = new TextBlock
+        {
+            Text = CustomSplashTextFormatter.ReplacePlaceholders(element.Text, context.Placeholders),
+            FontSize = Math.Max(1, element.FontSize),
+            FontWeight = ParseWeight(element.FontWeight),
+            FontStyle = element.Italic ? FontStyle.Italic : FontStyle.Normal,
+            Foreground = ParseBrush(element.Foreground, Brushes.Black),
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+
+        if (!string.IsNullOrWhiteSpace(element.FontFamily))
+        {
+            text.FontFamily = new FontFamily(element.FontFamily);
+        }
+
+        return text;
+    }
+
+    private static Control CreateImage(CustomSplashElement element, CustomSplashRenderContext context)
+    {
+        var source = context.ImageResolver?.Invoke(element.ImageKey);
+        if (source != null)
+        {
+            return new Image
+            {
+                Source = source,
+                Stretch = ParseStretch(element.Stretch)
+            };
+        }
+
+        if (!context.ShowImagePlaceholders)
+        {
+            return new Panel();
+        }
+
+        return new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(32, 128, 128, 128)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(96, 128, 128, 128)),
+            BorderThickness = new Thickness(1),
+            Child = new TextBlock
+            {
+                Text = string.IsNullOrWhiteSpace(element.ImageKey) ? "图片" : element.ImageKey,
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Color.FromArgb(160, 96, 96, 96)),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+    }
+
+    private static Control CreateShape(CustomSplashElement element)
+    {
+        var brush = ParseBrush(element.Foreground, Brushes.Black);
+        var shape = CustomSplashStyleValues.NormalizeShape(element.Shape);
+        if (shape == "Ellipse")
+        {
+            return new Ellipse { Fill = brush };
+        }
+
+        var radius = Math.Max(0, element.CornerRadius);
+        return new Rectangle
+        {
+            Fill = brush,
+            RadiusX = radius,
+            RadiusY = radius
+        };
+    }
+
+    private static Control CreateProgress(CustomSplashElement element, CustomSplashRenderContext context)
+    {
+        var fillWidth = CustomSplashStyleValues.ProgressFillWidth(
+            Math.Max(0, element.Width),
+            CustomSplashStyleValues.NormalizeProgress(context.Progress));
+
+        var fill = new Border
+        {
+            Width = fillWidth,
+            Height = Math.Max(0, element.Height),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = ParseBrush(element.Foreground, Brushes.DodgerBlue),
+            CornerRadius = new CornerRadius(Math.Max(0, element.CornerRadius))
+        };
+
+        return new Border
+        {
+            Background = ParseBrush(element.TrackColor, Brushes.LightGray),
+            CornerRadius = new CornerRadius(Math.Max(0, element.CornerRadius)),
+            ClipToBounds = true,
+            Child = fill
+        };
+    }
+
+    private static IBrush ParseBrush(string? color, IBrush fallback)
+    {
+        if (!CustomSplashStyleValues.IsValidColor(color))
+        {
+            return fallback;
+        }
+
+        return new SolidColorBrush(Color.Parse(color!.Trim()));
+    }
+
+    private static FontWeight ParseWeight(string? weight) =>
+        CustomSplashStyleValues.NormalizeWeight(weight) switch
+        {
+            "Light" => FontWeight.Light,
+            "SemiBold" => FontWeight.SemiBold,
+            "Bold" => FontWeight.Bold,
+            "Black" => FontWeight.Black,
+            _ => FontWeight.Normal
+        };
+
+    private static Stretch ParseStretch(string? stretch) =>
+        CustomSplashStyleValues.NormalizeStretch(stretch) switch
+        {
+            "UniformToFill" => Stretch.UniformToFill,
+            "Fill" => Stretch.Fill,
+            _ => Stretch.Uniform
+        };
+}

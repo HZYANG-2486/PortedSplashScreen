@@ -1,0 +1,117 @@
+using PortedSplashScreen.Services;
+
+namespace PortedSplashScreen.Tests;
+
+public class CustomSplashStyleValuesTests
+{
+    [Fact]
+    public void ReplacePlaceholders_ReplacesKnownKey()
+    {
+        var result = CustomSplashTextFormatter.ReplacePlaceholders(
+            "正在加载 {SplashStatus}", new Dictionary<string, string?> { ["SplashStatus"] = "插件" });
+        Assert.Equal("正在加载 插件", result);
+    }
+
+    [Fact]
+    public void ReplacePlaceholders_KeepsUnknownPlaceholder()
+    {
+        var result = CustomSplashTextFormatter.ReplacePlaceholders(
+            "{Version} / {Missing}", new Dictionary<string, string?> { ["Version"] = "1.0" });
+        Assert.Equal("1.0 / {Missing}", result);
+    }
+
+    [Fact]
+    public void ReplacePlaceholders_HandlesMultipleAndAdjacent()
+    {
+        var result = CustomSplashTextFormatter.ReplacePlaceholders(
+            "{A}{B}-{A}", new Dictionary<string, string?> { ["A"] = "1", ["B"] = "2" });
+        Assert.Equal("12-1", result);
+    }
+
+    [Fact]
+    public void ReplacePlaceholders_IsCaseInsensitive()
+    {
+        var result = CustomSplashTextFormatter.ReplacePlaceholders(
+            "{splashstatus}", new Dictionary<string, string?> { ["SplashStatus"] = "ok" });
+        Assert.Equal("ok", result);
+    }
+
+    [Fact]
+    public void ReplacePlaceholders_NullTextReturnsEmpty()
+    {
+        Assert.Equal("", CustomSplashTextFormatter.ReplacePlaceholders(null, null));
+    }
+
+    [Fact]
+    public void ReplacePlaceholders_NoValuesReturnsOriginal()
+    {
+        Assert.Equal("{A}", CustomSplashTextFormatter.ReplacePlaceholders("{A}", null));
+    }
+
+    [Fact]
+    public void ReplacePlaceholders_NullValueBecomesEmpty()
+    {
+        var result = CustomSplashTextFormatter.ReplacePlaceholders(
+            "x{A}y", new Dictionary<string, string?> { ["A"] = null });
+        Assert.Equal("xy", result);
+    }
+
+    [Theory]
+    [InlineData("Light", "Light")]
+    [InlineData("bold", "Bold")]
+    [InlineData("Black", "Black")]
+    [InlineData("unknown", "Normal")]
+    [InlineData(null, "Normal")]
+    public void NormalizeWeight_MapsSupportedValues(string? input, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.NormalizeWeight(input));
+    }
+
+    [Theory]
+    [InlineData("UniformToFill", "UniformToFill")]
+    [InlineData("fill", "Fill")]
+    [InlineData("stretch", "Uniform")]
+    public void NormalizeStretch_MapsSupportedValues(string input, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.NormalizeStretch(input));
+    }
+
+    [Theory]
+    [InlineData("Ellipse", "Ellipse")]
+    [InlineData("rect", "Rect")]
+    [InlineData("star", "Rect")]
+    public void NormalizeShape_MapsSupportedValues(string input, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.NormalizeShape(input));
+    }
+
+    [Theory]
+    [InlineData("#FF000000", true)]
+    [InlineData("#000000", true)]
+    [InlineData("#GGGGGG", false)]
+    [InlineData("000000", false)]
+    [InlineData("#FFF", false)]
+    [InlineData("", false)]
+    public void IsValidColor_ValidatesHexFormat(string color, bool expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.IsValidColor(color));
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(0.5, 0.5)]
+    [InlineData(2, 1)]
+    [InlineData(double.NaN, 0)]
+    public void NormalizeProgress_Clamps(double progress, double expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.NormalizeProgress(progress));
+    }
+
+    [Fact]
+    public void ProgressFillWidth_ScalesByProgress()
+    {
+        Assert.Equal(50, CustomSplashStyleValues.ProgressFillWidth(200, 0.25));
+        Assert.Equal(0, CustomSplashStyleValues.ProgressFillWidth(200, -1));
+        Assert.Equal(200, CustomSplashStyleValues.ProgressFillWidth(200, 3));
+    }
+}

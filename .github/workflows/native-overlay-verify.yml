@@ -13,6 +13,11 @@ jobs:
   verify:
     runs-on: windows-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # 托管运行器无法修改系统缩放，1.5 通过 DIP→像素换算模拟 150% 高 DPI
+        scale: [ "1.0", "1.5" ]
     steps:
       - uses: actions/checkout@v4
 
@@ -43,13 +48,13 @@ jobs:
           $ffmpeg = (Get-Command ffmpeg -ErrorAction SilentlyContinue).Source
           if (-not $ffmpeg) { $ffmpeg = "C:\ProgramData\chocolatey\bin\ffmpeg.exe" }
           $exe = "NativeOverlayHarness/bin/Release/net8.0-windows/win-x64/NativeOverlayHarness.exe"
-          & $exe "$PWD/sample.mp4" $ffmpeg "$PWD/artifacts"
+          & $exe "$PWD/sample.mp4" $ffmpeg "$PWD/artifacts" "${{ matrix.scale }}"
           Write-Host "harness exit code: $LASTEXITCODE"
           exit $LASTEXITCODE
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: native-overlay-artifacts
+          name: native-overlay-artifacts-${{ matrix.scale }}
           path: artifacts
           if-no-files-found: warn

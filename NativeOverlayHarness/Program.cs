@@ -27,6 +27,13 @@ internal static class Program
         var videoPath = args.ElementAtOrDefault(0) ?? "sample.mp4";
         var ffmpegPath = args.ElementAtOrDefault(1) ?? "ffmpeg";
         var outputDir = args.ElementAtOrDefault(2) ?? "artifacts";
+        var scaleArg = args.ElementAtOrDefault(3) ?? Environment.GetEnvironmentVariable("NATIVE_OVERLAY_SCALE");
+        var scaleOverride = 0.0;
+        if (!string.IsNullOrWhiteSpace(scaleArg))
+        {
+            double.TryParse(scaleArg, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out scaleOverride);
+        }
 
         Directory.CreateDirectory(outputDir);
         TryDelete(NativeVideoOverlay.LogPath);
@@ -64,14 +71,18 @@ internal static class Program
             UpdateWindow(hwnd);
             Pump(300);
 
-            var scaling = GetDpiForWindow(hwnd) / 96.0;
-            var width = 480;
-            var height = 560;
-            var x = 80;
-            var y = 24;
+            var actualScaling = GetDpiForWindow(hwnd) / 96.0;
+            // 托管运行器无法把系统缩放改成 150%，这里按指定缩放换算 DIP→像素，
+            // 用于验证高 DPI 下的取整、尺寸与圆角半径；标签中同时打印真实缩放。
+            var scaling = scaleOverride > 0 ? scaleOverride : actualScaling;
+            var width = (int)Math.Round(480 * scaling);
+            var height = (int)Math.Round(560 * scaling);
+            var x = (int)Math.Round(24 * scaling);
+            var y = (int)Math.Round(16 * scaling);
             var radius = NativeOverlayGeometry.ComputeCornerRadius(16, scaling);
 
-            var origin = ClientToScreenPoint(hwnd, x, y);
+            var clientOrigin = ClientToScreenPoint(hwnd, 0, 0);
+            var origin = new Point(clientOrigin.X + x, clientOrigin.Y + y);
             overlay = NativeVideoOverlay.TryCreate(hwnd, origin.X, origin.Y, width, height, radius,
                 videoPath, ffmpegPath, out var overlayError);
             Require(overlay != null, "创建原生播放子窗口", overlayError ?? "");
@@ -118,7 +129,7 @@ internal static class Program
                 "阻塞前后画面内容不同",
                 $"hashBefore={beforeImage} hashAfter={afterImage}");
 
-            Console.WriteLine($"SCALING: {scaling:0.##} radius={radius}px");
+            Console.WriteLine($"SCALING: {scaling:0.##} actual={actualScaling:0.##} radius={radius}px");
             exitCode = Finish(outputDir);
         }
         catch (Exception exception)
