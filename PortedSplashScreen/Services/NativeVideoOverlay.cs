@@ -284,8 +284,9 @@ public sealed class NativeVideoOverlay : IDisposable
                 DispatchMessageW(ref message);
             }
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            FailureReason = exception.ToString();
             _failed = true;
             _windowReady.Set();
         }
