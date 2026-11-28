@@ -22,7 +22,8 @@ public static class CustomSplashStyleSerializer
         CustomSplashElement.KindText,
         CustomSplashElement.KindImage,
         CustomSplashElement.KindShape,
-        CustomSplashElement.KindProgress
+        CustomSplashElement.KindProgress,
+        CustomSplashElement.KindMask
     ];
 
     private static readonly JsonSerializerOptions Options = new()
@@ -105,6 +106,11 @@ public static class CustomSplashStyleSerializer
         if (!IsInRange(style.Width, 1, 4096) || !IsInRange(style.Height, 1, 4096))
         {
             return "画布尺寸必须在 1~4096 之间。";
+        }
+
+        if (!IsInRange(style.CornerRadius, 0, 1000))
+        {
+            return "画布圆角必须在 0~1000 之间。";
         }
 
         if (style.Images.Count > MaxImages || style.Images.Any(string.IsNullOrWhiteSpace))

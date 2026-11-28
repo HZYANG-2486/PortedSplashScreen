@@ -140,19 +140,95 @@ public sealed class CustomSplashStyleStoreTests : IDisposable
     }
 
     [Fact]
-    public void TryImportImage_CopiesIntoImagesFolderAndUniquifies()
+    public void TryImportImage_ReferencesOriginalPathWithoutCopying()
     {
         var source = Path.Combine(_root, "源图.png");
         Directory.CreateDirectory(_root);
         File.WriteAllBytes(source, [1, 2, 3]);
 
-        Assert.True(CustomSplashStyleStore.TryImportImage(source, out var first, out var error), error);
-        Assert.True(CustomSplashStyleStore.TryImportImage(source, out var second, out error), error);
+        Assert.True(CustomSplashStyleStore.TryImportImage(source, out var reference, out var error), error);
 
-        Assert.Equal("Images/源图.png", first);
-        Assert.Equal("Images/源图-2.png", second);
-        Assert.True(File.Exists(Path.Combine(_root, "Images", "源图.png")));
-        Assert.True(File.Exists(Path.Combine(_root, "Images", "源图-2.png")));
+        Assert.Equal(Path.GetFullPath(source), reference);
+        Assert.False(Directory.Exists(Path.Combine(_root, "Images")));
+        Assert.True(File.Exists(source));
+    }
+
+    [Fact]
+    public void ExportPackage_ThenImport_RestoresAssetAndRewritesReference()
+    {
+        Directory.CreateDirectory(_root);
+        var imagePath = Path.Combine(_root, "pic.png");
+        File.WriteAllBytes(imagePath, [1, 2, 3]);
+
+        var style = CustomSplashStyleStore.CreateBlank("打包测试");
+        style.Elements.Add(new CustomSplashElement
+        {
+            Kind = CustomSplashElement.KindImage,
+            Width = 32,
+            Height = 32,
+            ImageKey = imagePath
+        });
+        style.Images.Add(imagePath);
+
+        var package = Path.Combine(Path.GetTempPath(),
+            "ported-splash-package-" + Guid.NewGuid().ToString("N") + ".zip");
+        try
+        {
+            Assert.True(CustomSplashStyleStore.TryExport(style, package, out var error), error);
+            Assert.True(CustomSplashStyleStore.TryImport(package, out var fileName, out error), error);
+            Assert.NotNull(fileName);
+
+            var imported = CustomSplashStyleStore.Load(fileName);
+            Assert.NotNull(imported);
+            var image = Assert.Single(imported!.Elements,
+                e => e.Kind == CustomSplashElement.KindImage);
+            Assert.False(Path.IsPathRooted(image.ImageKey));
+            Assert.True(File.Exists(Path.Combine(_root, image.ImageKey)));
+            Assert.Contains(image.ImageKey, imported.Images);
+        }
+        finally
+        {
+            if (File.Exists(package))
+            {
+                File.Delete(package);
+            }
+        }
+    }
+
+    [Fact]
+    public void ExportJson_WritesPlainStyleFile()
+    {
+        Directory.CreateDirectory(_root);
+        var style = CustomSplashStyleStore.CreateBlank("JSON 导出");
+        var target = Path.Combine(_root, "exported.json");
+
+        Assert.True(CustomSplashStyleStore.TryExport(style, target, out var error), error);
+        Assert.True(File.Exists(target));
+        Assert.Contains("\"name\"", File.ReadAllText(target));
+    }
+
+    [Fact]
+    public void Validate_RejectsInvalidCornerRadius()
+    {
+        var style = CustomSplashStyleStore.CreateBlank("圆角");
+        style.CornerRadius = 2000;
+
+        Assert.NotNull(CustomSplashStyleSerializer.Validate(style));
+    }
+
+    [Fact]
+    public void Validate_AcceptsMaskElement()
+    {
+        var style = CustomSplashStyleStore.CreateBlank("蒙版");
+        style.Elements.Add(new CustomSplashElement
+        {
+            Kind = CustomSplashElement.KindMask,
+            Width = 100,
+            Height = 100,
+            MaskShape = "Radial"
+        });
+
+        Assert.Null(CustomSplashStyleSerializer.Validate(style));
     }
 
     [Fact]

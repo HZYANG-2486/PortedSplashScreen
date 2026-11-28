@@ -40,6 +40,7 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         Height = Math.Clamp(_style.Height, 80, 1080);
         RootHost.Width = _style.Width;
         RootHost.Height = _style.Height;
+        RootHost.CornerRadius = new CornerRadius(Math.Max(0, _style.CornerRadius));
 
         RenderScene(attachMedia: false);
     }

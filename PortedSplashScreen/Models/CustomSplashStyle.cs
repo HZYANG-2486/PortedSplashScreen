@@ -29,6 +29,9 @@ public sealed class CustomSplashStyle
     /// <summary>背景图片路径或 URL；为空时只使用纯色背景。</summary>
     public string? BackgroundImage { get; set; }
 
+    /// <summary>画布圆角，0 表示直角。</summary>
+    public double CornerRadius { get; set; }
+
     /// <summary>
     /// 该样式可选的图片集合。元素通过 <see cref="CustomSplashElement.ImageKey"/> 引用，
     /// 用户可以替换为自己的图片，不会影响样式文件结构。
@@ -55,6 +58,9 @@ public sealed class CustomSplashElement
 
     /// <summary>随启动进度变化的进度条。</summary>
     public const string KindProgress = "progress";
+
+    /// <summary>渐变蒙版，用于压暗或提亮背景的某一部分。</summary>
+    public const string KindMask = "mask";
 
     /// <summary>元素类型，见 <see cref="KindText"/> 等常量。</summary>
     public string Kind { get; set; } = KindText;
@@ -102,4 +108,16 @@ public sealed class CustomSplashElement
 
     /// <summary>进度条底槽颜色。</summary>
     public string TrackColor { get; set; } = "#33808080";
+
+    /// <summary>蒙版渐变类型：Linear（线性）或 Radial（径向）。</summary>
+    public string MaskShape { get; set; } = "Linear";
+
+    /// <summary>线性蒙版的渐变角度，单位度，0 表示从左到右。</summary>
+    public double MaskAngle { get; set; }
+
+    /// <summary>蒙版的结束颜色，通常保留透明度让背景透出。</summary>
+    public string MaskEndColor { get; set; } = "#00000000";
+
+    /// <summary>蒙版是否缓慢旋转，形成动态光影效果。</summary>
+    public bool MaskAnimate { get; set; }
 }

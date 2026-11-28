@@ -27,6 +27,7 @@ public partial class CustomStyleEditorWindow : Window
     private NumberBox? _yBox;
     private NumberBox? _widthBox;
     private NumberBox? _heightBox;
+    private NumberBox? _rotationBox;
     private bool _syncing;
     private bool _dragging;
     private Point _dragOrigin;
@@ -36,11 +37,18 @@ public partial class CustomStyleEditorWindow : Window
     private bool _suppressNextClick;
     private readonly StyleEditHistory _history = new();
     private readonly List<Border> _handles = [];
+    private Border? _rotationHandle;
     private bool _restoring;
     private bool _resizing;
+    private bool _rotating;
     private int _resizeCorner;
     private Rect _resizeStart;
+    private Point _rotateCenter;
+    private double _rotateStartAngle;
+    private double _rotateStartPointer;
     private bool _syncingElementList;
+    private bool _dirty;
+    private bool _closeConfirmed;
 
     /// <summary>左侧元素列表中的一项。</summary>
     private sealed record ElementListItem(CustomSplashElement Element, string DisplayName);
@@ -57,6 +65,7 @@ public partial class CustomStyleEditorWindow : Window
         StyleNameBox.Text = style.Name;
         CanvasWidthBox.Value = style.Width;
         CanvasHeightBox.Value = style.Height;
+        CanvasCornerRadiusBox.Value = style.CornerRadius;
         CanvasColorPicker.Color = ParseColor(style.BackgroundColor, Colors.Black);
         EditorColorPicker.Color = Plugin.Instance?.Settings.CustomStyleEditorBackgroundColor
                                   ?? Color.Parse("#FF2B2B2B");
@@ -83,11 +92,13 @@ public partial class CustomStyleEditorWindow : Window
 
         CanvasWidthBox.ValueChanged += OnCanvasSizeChanged;
         CanvasHeightBox.ValueChanged += OnCanvasSizeChanged;
+        CanvasCornerRadiusBox.ValueChanged += OnCanvasCornerRadiusChanged;
         ZoomBox.SelectionChanged += (_, _) => ApplyZoom();
         CreateSelectionHandles();
         DesignCanvas.PointerMoved += OnCanvasPointerMoved;
         DesignCanvas.PointerReleased += OnCanvasPointerReleased;
         KeyDown += OnWindowKeyDown;
+        Closing += OnWindowClosing;
         ApplyZoom();
         Opened += async (_, _) =>
         {
@@ -109,7 +120,8 @@ public partial class CustomStyleEditorWindow : Window
             ["Progress"] = "60",
             ["Version"] = "1.1.0.1",
             ["CodeName"] = "ClassIsland"
-        }
+        },
+        EnableAnimations = false
     };
 
     private async Task LoadImagesAsync()
@@ -139,6 +151,15 @@ public partial class CustomStyleEditorWindow : Window
         DesignCanvas.Width = Math.Max(1, _style.Width);
         DesignCanvas.Height = Math.Max(1, _style.Height);
         DesignCanvas.Background = new SolidColorBrush(ParseColor(_style.BackgroundColor, Colors.Black));
+        var cornerRadius = Math.Max(0, _style.CornerRadius);
+        DesignCanvas.Clip = cornerRadius > 0.01
+            ? new RectangleGeometry(new Rect(0, 0, DesignCanvas.Width, DesignCanvas.Height))
+            {
+                RadiusX = cornerRadius,
+                RadiusY = cornerRadius
+            }
+            : null;
+        EditorBackground.CornerRadius = new CornerRadius(cornerRadius);
         EditorBackground.Background = new SolidColorBrush(EditorColorPicker.Color);
         DesignCanvas.Children.Clear();
         _wrappers.Clear();
@@ -244,6 +265,21 @@ public partial class CustomStyleEditorWindow : Window
             handle.PointerPressed += OnHandlePointerPressed;
             _handles.Add(handle);
         }
+
+        _rotationHandle = new Border
+        {
+            Width = 12,
+            Height = 12,
+            Background = new SolidColorBrush(Color.Parse("#FFFFB74D")),
+            BorderBrush = Brushes.White,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6),
+            IsVisible = false,
+            Cursor = new Cursor(StandardCursorType.Hand),
+            Tag = 4
+        };
+        _rotationHandle.PointerPressed += OnHandlePointerPressed;
+        _handles.Add(_rotationHandle);
     }
 
     private void UpdateHandlePositions()
@@ -266,6 +302,18 @@ public partial class CustomStyleEditorWindow : Window
             Canvas.SetLeft(_handles[index], points[index].X - 5);
             Canvas.SetTop(_handles[index], points[index].Y - 5);
         }
+
+        if (_rotationHandle != null)
+        {
+            var center = new Point(element.X + element.Width / 2, element.Y + element.Height / 2);
+            // 旋转手柄放在元素上方 24px，并跟随元素旋转，便于观察当前角度
+            var radians = element.Rotation * Math.PI / 180;
+            var distance = element.Height / 2 + 24;
+            var offsetX = Math.Sin(radians) * distance;
+            var offsetY = -Math.Cos(radians) * distance;
+            Canvas.SetLeft(_rotationHandle, center.X + offsetX - 6);
+            Canvas.SetTop(_rotationHandle, center.Y + offsetY - 6);
+        }
     }
 
     private void OnHandlePointerPressed(object? sender, PointerPressedEventArgs e)
@@ -276,6 +324,18 @@ public partial class CustomStyleEditorWindow : Window
         }
 
         PushUndo();
+        if (corner == 4)
+        {
+            _rotating = true;
+            _rotateCenter = new Point(element.X + element.Width / 2, element.Y + element.Height / 2);
+            _rotateStartAngle = element.Rotation;
+            var pointer = e.GetPosition(DesignCanvas);
+            _rotateStartPointer = Math.Atan2(pointer.Y - _rotateCenter.Y, pointer.X - _rotateCenter.X);
+            e.Pointer.Capture(handle);
+            e.Handled = true;
+            return;
+        }
+
         _resizing = true;
         _resizeCorner = corner;
         _resizeStart = new Rect(element.X, element.Y, element.Width, element.Height);
@@ -299,20 +359,20 @@ public partial class CustomStyleEditorWindow : Window
 
         if (leftSide)
         {
-            left = Math.Round(Math.Min(position.X, right - 8));
+            left = Math.Round(Math.Min(SnapEdge(position.X, true), right - 8));
         }
         else
         {
-            right = Math.Round(Math.Max(position.X, left + 8));
+            right = Math.Round(Math.Max(SnapEdge(position.X, true), left + 8));
         }
 
         if (topSide)
         {
-            top = Math.Round(Math.Min(position.Y, bottom - 8));
+            top = Math.Round(Math.Min(SnapEdge(position.Y, false), bottom - 8));
         }
         else
         {
-            bottom = Math.Round(Math.Max(position.Y, top + 8));
+            bottom = Math.Round(Math.Max(SnapEdge(position.Y, false), top + 8));
         }
 
         element.X = left;
@@ -320,9 +380,24 @@ public partial class CustomStyleEditorWindow : Window
         element.Width = Math.Max(8, right - left);
         element.Height = Math.Max(8, bottom - top);
 
-        RefreshSelectedGeometry();
+        RefreshSelectedContent();
         SyncGeometryBoxes(element);
         UpdateHandlePositions();
+    }
+
+    /// <summary>把边缘吸附到 8px 网格；接近画布边缘或中线时优先吸附到对齐线。</summary>
+    private double SnapEdge(double value, bool horizontal)
+    {
+        var max = horizontal ? _style.Width : _style.Height;
+        foreach (var target in new[] { 0d, max / 2, max })
+        {
+            if (Math.Abs(value - target) <= 6)
+            {
+                return target;
+            }
+        }
+
+        return Math.Round(value / 8) * 8;
     }
 
     private void SyncGeometryBoxes(CustomSplashElement element)
@@ -355,6 +430,26 @@ public partial class CustomStyleEditorWindow : Window
 
     private void OnCanvasPointerMoved(object? sender, PointerEventArgs e)
     {
+        if (_rotating && _selected is { } rotated)
+        {
+            var pointer = e.GetPosition(DesignCanvas);
+            var angle = Math.Atan2(pointer.Y - _rotateCenter.Y, pointer.X - _rotateCenter.X);
+            var rotation = _rotateStartAngle + (angle - _rotateStartPointer) * 180 / Math.PI;
+            while (rotation > 180) rotation -= 360;
+            while (rotation < -180) rotation += 360;
+            rotated.Rotation = Math.Round(rotation * 10) / 10;
+            RefreshSelectedContent();
+            if (_rotationBox != null)
+            {
+                _syncing = true;
+                _rotationBox.Value = rotated.Rotation;
+                _syncing = false;
+            }
+
+            UpdateHandlePositions();
+            return;
+        }
+
         if (_resizing)
         {
             ResizeSelected(e.GetPosition(DesignCanvas));
@@ -367,10 +462,10 @@ public partial class CustomStyleEditorWindow : Window
         }
 
         var position = e.GetPosition(DesignCanvas);
-        element.X = Math.Round(Math.Clamp(_dragStartX + position.X - _dragOrigin.X, -element.Width,
-            _style.Width - 4));
-        element.Y = Math.Round(Math.Clamp(_dragStartY + position.Y - _dragOrigin.Y, -element.Height,
-            _style.Height - 4));
+        element.X = SnapPosition(Math.Clamp(_dragStartX + position.X - _dragOrigin.X, -element.Width,
+            _style.Width - 4), element.Width, true);
+        element.Y = SnapPosition(Math.Clamp(_dragStartY + position.Y - _dragOrigin.Y, -element.Height,
+            _style.Height - 4), element.Height, false);
         Canvas.SetLeft(wrapper, element.X);
         Canvas.SetTop(wrapper, element.Y);
         UpdateHandlePositions();
@@ -380,11 +475,27 @@ public partial class CustomStyleEditorWindow : Window
         _syncing = false;
     }
 
+    /// <summary>拖动元素时吸附到 8px 网格，并优先对齐画布左边/中线/右边。</summary>
+    private double SnapPosition(double value, double size, bool horizontal)
+    {
+        var max = horizontal ? _style.Width : _style.Height;
+        foreach (var target in new[] { 0d, (max - size) / 2, max - size })
+        {
+            if (Math.Abs(value - target) <= 6)
+            {
+                return Math.Round(target);
+            }
+        }
+
+        return Math.Round(value / 8) * 8;
+    }
+
     private void OnCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         _dragging = false;
         _dragElement = null;
         _resizing = false;
+        _rotating = false;
     }
 
     private void SelectElement(CustomSplashElement element)
@@ -439,6 +550,9 @@ public partial class CustomStyleEditorWindow : Window
             CustomSplashElement.KindText => (element.Text ?? "").Replace("\r", " ").Replace("\n", " ").Trim(),
             CustomSplashElement.KindImage => Path.GetFileName(element.ImageKey ?? ""),
             CustomSplashElement.KindShape => CustomSplashStyleValues.NormalizeShape(element.Shape),
+            CustomSplashElement.KindMask => CustomSplashStyleValues.NormalizeMask(element.MaskShape) == "Radial"
+                ? "径向渐变"
+                : "线性渐变",
             _ => ""
         };
         detail ??= "";
@@ -545,6 +659,14 @@ public partial class CustomStyleEditorWindow : Window
                 element.Foreground = "#FF4CC2FF";
                 element.TrackColor = "#33FFFFFF";
                 break;
+            case CustomSplashElement.KindMask:
+                element.Width = 320;
+                element.Height = 320;
+                element.MaskShape = "Linear";
+                element.MaskAngle = 0;
+                element.Foreground = "#CC000000";
+                element.MaskEndColor = "#00000000";
+                break;
             default:
                 element.Width = 240;
                 element.Height = 44;
@@ -565,6 +687,7 @@ public partial class CustomStyleEditorWindow : Window
         CustomSplashElement.KindImage => "图片",
         CustomSplashElement.KindShape => "图形",
         CustomSplashElement.KindProgress => "进度条",
+        CustomSplashElement.KindMask => "蒙版",
         _ => "文字"
     };
 
@@ -604,7 +727,8 @@ public partial class CustomStyleEditorWindow : Window
             value => { if (_selected is { } el) el.Height = Math.Max(1, Math.Round(value)); RefreshSelectedGeometry(); },
             box => _heightBox = box);
         AddNumberRow("旋转", element.Rotation,
-            value => { if (_selected is { } el) el.Rotation = value; RefreshSelectedContent(); });
+            value => { if (_selected is { } el) el.Rotation = value; RefreshSelectedContent(); },
+            box => _rotationBox = box);
         AddNumberRow("不透明度", element.Opacity,
             value => { if (_selected is { } el) el.Opacity = Math.Clamp(value, 0, 1); RefreshSelectedContent(); });
         AddNumberRow("层级", element.Layer,
@@ -664,6 +788,35 @@ public partial class CustomStyleEditorWindow : Window
                 AddColorRow("轨道色", element.TrackColor, value =>
                 {
                     element.TrackColor = value;
+                    RefreshSelectedContent();
+                });
+                AddNumberRow("圆角", element.CornerRadius, value =>
+                {
+                    element.CornerRadius = Math.Max(0, value);
+                    RefreshSelectedContent();
+                });
+                break;
+
+            case CustomSplashElement.KindMask:
+                AddMaskShapeRow(element);
+                AddColorRow("起始色", element.Foreground, value =>
+                {
+                    element.Foreground = value;
+                    RefreshSelectedContent();
+                });
+                AddColorRow("结束色", element.MaskEndColor, value =>
+                {
+                    element.MaskEndColor = value;
+                    RefreshSelectedContent();
+                });
+                AddNumberRow("角度", element.MaskAngle, value =>
+                {
+                    element.MaskAngle = value;
+                    RefreshSelectedContent();
+                });
+                AddSwitchRow("动态旋转", element.MaskAnimate, value =>
+                {
+                    element.MaskAnimate = value;
                     RefreshSelectedContent();
                 });
                 AddNumberRow("圆角", element.CornerRadius, value =>
@@ -854,24 +1007,62 @@ public partial class CustomStyleEditorWindow : Window
 
     private void AddStretchRow(CustomSplashElement element)
     {
+        var options = CustomSplashStyleValues.Stretches
+            .Select(value => new NamedOption(value, CustomSplashStyleValues.GetStretchDisplayName(value)))
+            .ToList();
+        var current = CustomSplashStyleValues.NormalizeStretch(element.Stretch);
         var combo = new ComboBox
         {
-            ItemsSource = CustomSplashStyleValues.Stretches,
-            SelectedItem = CustomSplashStyleValues.NormalizeStretch(element.Stretch),
+            ItemsSource = options,
+            SelectedItem = options.FirstOrDefault(option => option.Value == current),
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
         combo.SelectionChanged += (_, _) =>
         {
-            if (_syncing || combo.SelectedItem is not string stretch)
+            if (_syncing || combo.SelectedItem is not NamedOption option)
             {
                 return;
             }
 
             PushUndo();
-            element.Stretch = stretch;
+            element.Stretch = option.Value;
             RefreshSelectedContent();
         };
         AddRow("填充方式", combo);
+    }
+
+    private void AddMaskShapeRow(CustomSplashElement element)
+    {
+        var options = new List<NamedOption>
+        {
+            new(CustomSplashStyleValues.MaskShapes[0], "线性渐变"),
+            new(CustomSplashStyleValues.MaskShapes[1], "径向渐变")
+        };
+        var current = CustomSplashStyleValues.NormalizeMask(element.MaskShape);
+        var combo = new ComboBox
+        {
+            ItemsSource = options,
+            SelectedItem = options.FirstOrDefault(option => option.Value == current),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_syncing || combo.SelectedItem is not NamedOption option)
+            {
+                return;
+            }
+
+            PushUndo();
+            element.MaskShape = option.Value;
+            RefreshSelectedContent();
+        };
+        AddRow("蒙版类型", combo);
+    }
+
+    /// <summary>ComboBox 中显示中文、保存英文值的选项。</summary>
+    private sealed record NamedOption(string Value, string Display)
+    {
+        public override string ToString() => Display;
     }
 
     private void AddShapeRow(CustomSplashElement element)
@@ -1089,6 +1280,12 @@ public partial class CustomStyleEditorWindow : Window
 
         wrapper.Width = Math.Max(1, element.Width);
         wrapper.Height = Math.Max(1, element.Height);
+        if (wrapper.Child is Control child)
+        {
+            child.Width = Math.Max(1, element.Width);
+            child.Height = Math.Max(1, element.Height);
+        }
+
         Canvas.SetLeft(wrapper, element.X);
         Canvas.SetTop(wrapper, element.Y);
     }
@@ -1112,6 +1309,18 @@ public partial class CustomStyleEditorWindow : Window
         PushUndo();
         _style.Width = Math.Clamp(CanvasWidthBox.Value, 200, 1920);
         _style.Height = Math.Clamp(CanvasHeightBox.Value, 80, 1080);
+        BuildCanvas();
+    }
+
+    private void OnCanvasCornerRadiusChanged(object? sender, NumberBoxValueChangedEventArgs e)
+    {
+        if (_syncing)
+        {
+            return;
+        }
+
+        PushUndo();
+        _style.CornerRadius = Math.Clamp(CanvasCornerRadiusBox.Value, 0, 1000);
         BuildCanvas();
     }
 
@@ -1143,18 +1352,22 @@ public partial class CustomStyleEditorWindow : Window
         StatusText.Text = "已删除元素。";
     }
 
-    private void OnSaveClick(object? sender, RoutedEventArgs e)
+    private void OnSaveClick(object? sender, RoutedEventArgs e) => TrySaveNow();
+
+    private bool TrySaveNow()
     {
         if (!CustomSplashStyleStore.TrySave(_style, _fileName, out var saved, out var error) ||
             saved == null)
         {
             StatusText.Text = $"保存失败：{error}";
-            return;
+            return false;
         }
 
         _fileName = saved;
         StylePathText.Text = saved;
+        _dirty = false;
         StatusText.Text = $"已保存：{saved}";
+        return true;
     }
 
     private async void OnExportClick(object? sender, RoutedEventArgs e)
@@ -1163,8 +1376,12 @@ public partial class CustomStyleEditorWindow : Window
         {
             Title = "导出自定义启动画面样式",
             SuggestedFileName = Path.GetFileNameWithoutExtension(_fileName),
-            DefaultExtension = "json",
-            FileTypeChoices = [new FilePickerFileType("样式文件") { Patterns = ["*.json"] }]
+            DefaultExtension = "zip",
+            FileTypeChoices =
+            [
+                new FilePickerFileType("样式包（含资源）") { Patterns = ["*.zip"] },
+                new FilePickerFileType("仅样式 JSON") { Patterns = ["*.json"] }
+            ]
         });
         if (file == null)
         {
@@ -1179,6 +1396,88 @@ public partial class CustomStyleEditorWindow : Window
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Close();
 
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        if (_closeConfirmed || !_dirty)
+        {
+            return;
+        }
+
+        // 有未保存的修改：先取消关闭，询问用户后再真正关闭
+        e.Cancel = true;
+        _ = ConfirmCloseAsync();
+    }
+
+    private async Task ConfirmCloseAsync()
+    {
+        var choice = await ShowUnsavedDialogAsync();
+        if (choice == UnsavedChoice.Cancel)
+        {
+            return;
+        }
+
+        if (choice == UnsavedChoice.Save && !TrySaveNow())
+        {
+            return;
+        }
+
+        _closeConfirmed = true;
+        Close();
+    }
+
+    private enum UnsavedChoice
+    {
+        Save,
+        Discard,
+        Cancel
+    }
+
+    private async Task<UnsavedChoice> ShowUnsavedDialogAsync()
+    {
+        var tcs = new TaskCompletionSource<UnsavedChoice>();
+        var dialog = new Window
+        {
+            Title = "未保存的更改",
+            Width = 420,
+            Height = 190,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        var saveButton = new Button { Content = "保存并关闭", IsDefault = true };
+        var discardButton = new Button { Content = "不保存" };
+        var cancelButton = new Button { Content = "取消", IsCancel = true };
+        saveButton.Click += (_, _) => { tcs.TrySetResult(UnsavedChoice.Save); dialog.Close(); };
+        discardButton.Click += (_, _) => { tcs.TrySetResult(UnsavedChoice.Discard); dialog.Close(); };
+        cancelButton.Click += (_, _) => { tcs.TrySetResult(UnsavedChoice.Cancel); dialog.Close(); };
+        dialog.Closed += (_, _) => tcs.TrySetResult(UnsavedChoice.Cancel);
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = "当前样式有未保存的更改，直接关闭会丢失这些修改。",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { cancelButton, discardButton, saveButton }
+                }
+            }
+        };
+
+        dialog.Show(this);
+        return await tcs.Task;
+    }
+
     private void PushUndo()
     {
         if (_restoring || _syncing)
@@ -1187,6 +1486,7 @@ public partial class CustomStyleEditorWindow : Window
         }
 
         _history.Push(CustomSplashStyleSerializer.Serialize(_style));
+        _dirty = true;
         UpdateHistoryButtons();
     }
 
@@ -1222,6 +1522,7 @@ public partial class CustomStyleEditorWindow : Window
         _style.Height = restored.Height;
         _style.BackgroundColor = restored.BackgroundColor;
         _style.BackgroundImage = restored.BackgroundImage;
+        _style.CornerRadius = restored.CornerRadius;
         _style.Images.Clear();
         _style.Images.AddRange(restored.Images);
         _style.Elements.Clear();
@@ -1230,9 +1531,11 @@ public partial class CustomStyleEditorWindow : Window
         StyleNameBox.Text = restored.Name;
         CanvasWidthBox.Value = restored.Width;
         CanvasHeightBox.Value = restored.Height;
+        CanvasCornerRadiusBox.Value = restored.CornerRadius;
         CanvasColorPicker.Color = ParseColor(restored.BackgroundColor, Colors.Black);
         _syncing = false;
         _restoring = false;
+        _dirty = true;
         BuildCanvas();
         UpdateHistoryButtons();
     }

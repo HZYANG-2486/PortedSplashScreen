@@ -70,10 +70,33 @@ public class CustomSplashStyleValuesTests
     [Theory]
     [InlineData("UniformToFill", "UniformToFill")]
     [InlineData("fill", "Fill")]
+    [InlineData("tile", "Tile")]
+    [InlineData("none", "None")]
     [InlineData("stretch", "Uniform")]
     public void NormalizeStretch_MapsSupportedValues(string input, string expected)
     {
         Assert.Equal(expected, CustomSplashStyleValues.NormalizeStretch(input));
+    }
+
+    [Theory]
+    [InlineData("None", "居中")]
+    [InlineData("Fill", "拉伸")]
+    [InlineData("UniformToFill", "填充")]
+    [InlineData("Uniform", "适应")]
+    [InlineData("Tile", "平铺")]
+    [InlineData("unknown", "适应")]
+    public void GetStretchDisplayName_ReturnsChineseLabels(string input, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.GetStretchDisplayName(input));
+    }
+
+    [Theory]
+    [InlineData("Radial", "Radial")]
+    [InlineData("linear", "Linear")]
+    [InlineData("diagonal", "Linear")]
+    public void NormalizeMask_MapsSupportedValues(string input, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.NormalizeMask(input));
     }
 
     [Theory]

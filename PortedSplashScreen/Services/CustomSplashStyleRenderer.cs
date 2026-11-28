@@ -1,8 +1,10 @@
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Styling;
 using PortedSplashScreen.Models;
 
 namespace PortedSplashScreen.Services;
@@ -37,6 +39,9 @@ public sealed class CustomSplashRenderContext
 
     /// <summary>收集文本控件，用于不重建界面地更新占位符。</summary>
     public IList<TextBinding>? TextBindings { get; init; }
+
+    /// <summary>是否启用蒙版等元素的动画；设计器中关闭以避免反复重建时残留动画。</summary>
+    public bool EnableAnimations { get; init; } = true;
 }
 
 /// <summary>进度条元素与它的填充控件。</summary>
@@ -74,6 +79,16 @@ public static class CustomSplashStyleRenderer
             ClipToBounds = true,
             Background = ParseBrush(style.BackgroundColor, Brushes.White)
         };
+
+        var cornerRadius = Math.Max(0, style.CornerRadius);
+        if (cornerRadius > 0.01)
+        {
+            canvas.Clip = new RectangleGeometry(new Rect(0, 0, canvas.Width, canvas.Height))
+            {
+                RadiusX = cornerRadius,
+                RadiusY = cornerRadius
+            };
+        }
 
         if (!string.IsNullOrWhiteSpace(style.BackgroundImage))
         {
@@ -122,6 +137,7 @@ public static class CustomSplashStyleRenderer
             CustomSplashElement.KindImage => CreateImage(element, context),
             CustomSplashElement.KindShape => CreateShape(element),
             CustomSplashElement.KindProgress => CreateProgress(element, context),
+            CustomSplashElement.KindMask => CreateMask(element, context),
             _ => CreateText(element, context)
         };
 
@@ -164,6 +180,25 @@ public static class CustomSplashStyleRenderer
 
     private static Control CreateImage(CustomSplashElement element, CustomSplashRenderContext context)
     {
+        // 平铺只对静态图片生效：动态媒体仍按普通填充播放，避免失去动画
+        if (CustomSplashStyleValues.NormalizeStretch(element.Stretch) == "Tile")
+        {
+            var tiled = context.ImageResolver?.Invoke(element.ImageKey);
+            if (tiled is IImageBrushSource brushSource)
+            {
+                return new Border
+                {
+                    Background = new ImageBrush(brushSource)
+                    {
+                        TileMode = TileMode.Tile,
+                        Stretch = Stretch.None,
+                        DestinationRect = new RelativeRect(0, 0, Math.Max(1, tiled.Size.Width),
+                            Math.Max(1, tiled.Size.Height), RelativeUnit.Absolute)
+                    }
+                };
+            }
+        }
+
         var image = new Image { Stretch = ParseStretch(element.Stretch) };
         var player = context.MediaBinder?.Invoke(image, element, element.ImageKey);
         if (player != null)
@@ -244,6 +279,85 @@ public static class CustomSplashStyleRenderer
         };
     }
 
+    /// <summary>渲染渐变蒙版，支持线性/径向与缓慢旋转的动态效果。</summary>
+    private static Control CreateMask(CustomSplashElement element, CustomSplashRenderContext context)
+    {
+        var start = ParseColorBrush(element.Foreground, Color.FromArgb(255, 0, 0, 0));
+        var end = ParseColorBrush(element.MaskEndColor, Color.FromArgb(0, 0, 0, 0));
+        IBrush brush;
+        if (CustomSplashStyleValues.NormalizeMask(element.MaskShape) == "Radial")
+        {
+            brush = new RadialGradientBrush
+            {
+                GradientStops =
+                {
+                    new GradientStop(start, 0),
+                    new GradientStop(end, 1)
+                }
+            };
+        }
+        else
+        {
+            var radians = element.MaskAngle * Math.PI / 180;
+            var dx = Math.Cos(radians) / 2;
+            var dy = Math.Sin(radians) / 2;
+            brush = new LinearGradientBrush
+            {
+                StartPoint = new RelativePoint(0.5 - dx, 0.5 - dy, RelativeUnit.Relative),
+                EndPoint = new RelativePoint(0.5 + dx, 0.5 + dy, RelativeUnit.Relative),
+                GradientStops =
+                {
+                    new GradientStop(start, 0),
+                    new GradientStop(end, 1)
+                }
+            };
+        }
+
+        var radius = Math.Max(0, element.CornerRadius);
+        var rectangle = new Rectangle
+        {
+            Fill = brush,
+            RadiusX = radius,
+            RadiusY = radius
+        };
+
+        if (!element.MaskAnimate || !context.EnableAnimations)
+        {
+            return rectangle;
+        }
+
+        // 旋转时让渐变层比元素更大，避免旋转过程中露出边角
+        rectangle.Width = Math.Max(1, element.Width) * 1.6;
+        rectangle.Height = Math.Max(1, element.Height) * 1.6;
+        rectangle.HorizontalAlignment = HorizontalAlignment.Center;
+        rectangle.VerticalAlignment = VerticalAlignment.Center;
+
+        var host = new Border { ClipToBounds = true, Child = rectangle };
+        var transform = new RotateTransform(0);
+        rectangle.RenderTransform = transform;
+        rectangle.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
+
+        var animation = new Animation
+        {
+            Duration = TimeSpan.FromSeconds(12),
+            IterationCount = IterationCount.Infinite,
+            Children =
+            {
+                new KeyFrame { Cue = new Cue(0), Setters = { new Setter(RotateTransform.AngleProperty, 0d) } },
+                new KeyFrame { Cue = new Cue(1), Setters = { new Setter(RotateTransform.AngleProperty, 360d) } }
+            }
+        };
+
+        var cts = new CancellationTokenSource();
+        _ = animation.RunAsync(transform, cts.Token);
+        context.MediaPlayers?.Add(new ActionDisposable(() => cts.Cancel()));
+
+        return host;
+    }
+
+    private static Color ParseColorBrush(string? color, Color fallback) =>
+        CustomSplashStyleValues.IsValidColor(color) ? Color.Parse(color!.Trim()) : fallback;
+
     private static IBrush ParseBrush(string? color, IBrush fallback)
     {
         if (!CustomSplashStyleValues.IsValidColor(color))
@@ -267,8 +381,29 @@ public static class CustomSplashStyleRenderer
     private static Stretch ParseStretch(string? stretch) =>
         CustomSplashStyleValues.NormalizeStretch(stretch) switch
         {
-            "UniformToFill" => Stretch.UniformToFill,
+            "None" => Stretch.None,
             "Fill" => Stretch.Fill,
+            "UniformToFill" => Stretch.UniformToFill,
             _ => Stretch.Uniform
         };
+}
+
+/// <summary>把委托包装成可释放对象，用于统一释放动画等资源。</summary>
+internal sealed class ActionDisposable : IDisposable
+{
+    private readonly Action _action;
+    private bool _disposed;
+
+    public ActionDisposable(Action action) => _action = action;
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _action();
+    }
 }

@@ -175,10 +175,11 @@ public partial class SplashSettingsPage : SettingsPageBase
         NetworkTimeoutExpander.IsVisible = Plugin.Settings.SplashKind is 1 or 7;
 
     /// <summary>
-    /// 视频解码器设置对所有支持自定义背景的样式显示，避免切到自定义后找不到下载入口。
+    /// 视频解码器设置对所有支持自定义背景的样式显示，包括自定义样式（9），
+    /// 避免自定义样式里使用视频时找不到解码器入口。
     /// </summary>
     private void UpdateVideoDecoderVisibility() =>
-        VideoDecoderExpander.IsVisible = Plugin.Settings.SplashKind is 1 or 7;
+        VideoDecoderExpander.IsVisible = Plugin.Settings.SplashKind is 1 or 7 or 9;
 
     /// <summary>
     /// 刷新 FFmpeg 查找结果。
@@ -750,7 +751,13 @@ public partial class SplashSettingsPage : SettingsPageBase
         {
             Title = "导入自定义启动画面样式",
             AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("样式文件") { Patterns = ["*.json"] }]
+            FileTypeFilter =
+            [
+                new FilePickerFileType("样式包或 JSON")
+                {
+                    Patterns = ["*.zip", "*.json"]
+                }
+            ]
         });
 
         if (files.Count == 0)
@@ -787,8 +794,12 @@ public partial class SplashSettingsPage : SettingsPageBase
         {
             Title = "导出自定义启动画面样式",
             SuggestedFileName = suggested,
-            DefaultExtension = "json",
-            FileTypeChoices = [new FilePickerFileType("样式文件") { Patterns = ["*.json"] }]
+            DefaultExtension = "zip",
+            FileTypeChoices =
+            [
+                new FilePickerFileType("样式包（含资源）") { Patterns = ["*.zip"] },
+                new FilePickerFileType("仅样式 JSON") { Patterns = ["*.json"] }
+            ]
         });
 
         if (file == null)

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using PortedSplashScreen.Models;
 
 namespace PortedSplashScreen.Services;
@@ -119,6 +120,11 @@ public static class CustomSplashStyleStore
     /// </summary>
     public static bool TryImport(string sourcePath, out string? savedFileName, out string? error)
     {
+        if (Path.GetExtension(sourcePath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            return TryImportPackage(sourcePath, out savedFileName, out error);
+        }
+
         savedFileName = null;
         error = null;
 
@@ -158,9 +164,14 @@ public static class CustomSplashStyleStore
         }
     }
 
-    /// <summary>把样式导出到指定路径。</summary>
+    /// <summary>把样式导出到指定路径；<c>.zip</c> 会连同引用的本地资源一起打包。</summary>
     public static bool TryExport(CustomSplashStyle style, string targetPath, out string? error)
     {
+        if (Path.GetExtension(targetPath).Equals(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            return TryExportPackage(style, targetPath, out error);
+        }
+
         error = null;
         try
         {
@@ -172,6 +183,236 @@ public static class CustomSplashStyleStore
             error = exception.Message;
             return false;
         }
+    }
+
+    /// <summary>
+    /// 把样式及其引用的本地图片/视频打包成 ZIP：<c>style.json</c> 中引用改写为包内的
+    /// <c>assets/…</c>，导入时会再解压回样式目录。
+    /// </summary>
+    public static bool TryExportPackage(CustomSplashStyle style, string targetPath, out string? error)
+    {
+        error = null;
+        try
+        {
+            var clone = CustomSplashStyleSerializer.TryDeserialize(
+                CustomSplashStyleSerializer.Serialize(style), out var parsed, out var parseError)
+                ? parsed
+                : null;
+            if (clone == null)
+            {
+                error = parseError ?? "样式文件无效。";
+                return false;
+            }
+
+            var mapping = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var references = new List<string>();
+            if (!string.IsNullOrWhiteSpace(clone.BackgroundImage))
+            {
+                references.Add(clone.BackgroundImage!);
+            }
+
+            references.AddRange(clone.Images);
+            references.AddRange(clone.Elements
+                .Where(e => e.Kind == CustomSplashElement.KindImage &&
+                            !string.IsNullOrWhiteSpace(e.ImageKey))
+                .Select(e => e.ImageKey));
+
+            using var zip = ZipFile.Open(targetPath, ZipArchiveMode.Create);
+            foreach (var reference in references.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (mapping.ContainsKey(reference))
+                {
+                    continue;
+                }
+
+                var local = ResolveLocalAsset(reference);
+                if (local == null)
+                {
+                    continue;
+                }
+
+                var entryName = MakeUniqueEntryName(Path.GetFileName(local), used);
+                zip.CreateEntryFromFile(local, "assets/" + entryName, CompressionLevel.Optimal);
+                mapping[reference] = "assets/" + entryName;
+            }
+
+            RewriteReferences(clone, reference =>
+                mapping.TryGetValue(reference, out var mapped) ? mapped : reference);
+
+            var entry = zip.CreateEntry("style.json", CompressionLevel.Optimal);
+            using var writer = new StreamWriter(entry.Open());
+            writer.Write(CustomSplashStyleSerializer.Serialize(clone));
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    /// <summary>导入 ZIP 样式包：解压资源到样式目录并改写引用。</summary>
+    public static bool TryImportPackage(string sourcePath, out string? savedFileName, out string? error)
+    {
+        savedFileName = null;
+        error = null;
+
+        try
+        {
+            if (!File.Exists(sourcePath))
+            {
+                error = "文件不存在。";
+                return false;
+            }
+
+            using var zip = ZipFile.OpenRead(sourcePath);
+            var styleEntry = zip.GetEntry("style.json");
+            if (styleEntry == null)
+            {
+                error = "压缩包中缺少 style.json。";
+                return false;
+            }
+
+            string json;
+            using (var reader = new StreamReader(styleEntry.Open()))
+            {
+                json = reader.ReadToEnd();
+            }
+
+            if (json.Length > CustomSplashStyleSerializer.MaxFileBytes)
+            {
+                error = "样式文件过大。";
+                return false;
+            }
+
+            if (!CustomSplashStyleSerializer.TryDeserialize(json, out var style, out var parseError) ||
+                style == null)
+            {
+                error = parseError ?? "样式文件无效。";
+                return false;
+            }
+
+            var preferred = NormalizeFileName(Path.GetFileNameWithoutExtension(sourcePath), style.Name)
+                            ?? "custom-splash.json";
+            var fileName = MakeUniqueFileName(preferred);
+            var stem = Path.GetFileNameWithoutExtension(fileName);
+            var assetFolderName = stem + "-assets";
+            var assetFolder = Path.Combine(EnsureDirectory(), assetFolderName);
+            Directory.CreateDirectory(assetFolder);
+
+            var used = new HashSet<string>(
+                Directory.EnumerateFiles(assetFolder).Select(Path.GetFileName)!,
+                StringComparer.OrdinalIgnoreCase);
+            var mapping = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in zip.Entries)
+            {
+                var normalized = entry.FullName.Replace('\\', '/');
+                if (!normalized.StartsWith("assets/", StringComparison.OrdinalIgnoreCase) ||
+                    string.IsNullOrEmpty(entry.Name))
+                {
+                    continue;
+                }
+
+                var name = MakeUniqueEntryName(entry.Name, used);
+                entry.ExtractToFile(Path.Combine(assetFolder, name), overwrite: true);
+                mapping[normalized] = assetFolderName + "/" + name;
+            }
+
+            RewriteReferences(style, reference =>
+                mapping.TryGetValue(reference, out var mapped) ? mapped : reference);
+
+            foreach (var element in style.Elements
+                         .Where(e => e.Kind == CustomSplashElement.KindImage))
+            {
+                if (!string.IsNullOrWhiteSpace(element.ImageKey) &&
+                    !style.Images.Contains(element.ImageKey, StringComparer.Ordinal))
+                {
+                    style.Images.Add(element.ImageKey);
+                }
+            }
+
+            var validation = CustomSplashStyleSerializer.Validate(style);
+            if (validation != null)
+            {
+                error = validation;
+                return false;
+            }
+
+            File.WriteAllText(Path.Combine(EnsureDirectory(), fileName),
+                CustomSplashStyleSerializer.Serialize(style));
+            savedFileName = fileName;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    /// <summary>把样式中的图片引用按给定映射改写。</summary>
+    private static void RewriteReferences(CustomSplashStyle style, Func<string, string> map)
+    {
+        if (!string.IsNullOrWhiteSpace(style.BackgroundImage))
+        {
+            style.BackgroundImage = map(style.BackgroundImage);
+        }
+
+        for (var index = 0; index < style.Images.Count; index++)
+        {
+            style.Images[index] = map(style.Images[index]);
+        }
+
+        foreach (var element in style.Elements)
+        {
+            if (!string.IsNullOrWhiteSpace(element.ImageKey))
+            {
+                element.ImageKey = map(element.ImageKey);
+            }
+        }
+    }
+
+    /// <summary>把图片引用解析为本地文件路径；网络地址与不存在的文件返回 null。</summary>
+    private static string? ResolveLocalAsset(string? reference)
+    {
+        if (string.IsNullOrWhiteSpace(reference) || RemoteImageProvider.IsRemote(reference))
+        {
+            return null;
+        }
+
+        var path = Path.IsPathRooted(reference)
+            ? reference
+            : Path.Combine(GetDirectory(), reference);
+        return File.Exists(path) ? path : null;
+    }
+
+    private static string MakeUniqueEntryName(string fileName, HashSet<string> used)
+    {
+        // 只取最后一段并剔除非法字符，避免压缩包中的目录穿越
+        var name = Path.GetFileName(fileName);
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            var invalid = Path.GetInvalidFileNameChars();
+            name = new string(name.Where(c => !invalid.Contains(c)).ToArray()).Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(name) || name is "." or "..")
+        {
+            name = "asset";
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var extension = Path.GetExtension(name);
+        var candidate = name;
+        var index = 2;
+        while (!used.Add(candidate))
+        {
+            candidate = $"{stem}-{index}{extension}";
+            index++;
+        }
+
+        return candidate;
     }
 
     /// <summary>删除样式目录中的指定样式文件。</summary>
@@ -416,11 +657,12 @@ public static class CustomSplashStyleStore
     }
 
     /// <summary>
-    /// 把图片复制到样式目录的 Images 子目录，返回样式内使用的相对路径。
+    /// 导入图片时只记录原文件路径，不再复制到样式目录，避免占用额外空间；
+    /// 导出样式包时再把这些文件收进 ZIP。
     /// </summary>
-    public static bool TryImportImage(string sourcePath, out string? relativePath, out string? error)
+    public static bool TryImportImage(string sourcePath, out string? reference, out string? error)
     {
-        relativePath = null;
+        reference = null;
         error = null;
 
         try
@@ -431,22 +673,7 @@ public static class CustomSplashStyleStore
                 return false;
             }
 
-            var imagesDirectory = Path.Combine(GetDirectory(), "Images");
-            Directory.CreateDirectory(imagesDirectory);
-
-            var sourceName = Path.GetFileName(sourcePath);
-            var stem = Path.GetFileNameWithoutExtension(sourceName);
-            var extension = Path.GetExtension(sourceName);
-            var candidate = sourceName;
-            var index = 2;
-            while (File.Exists(Path.Combine(imagesDirectory, candidate)))
-            {
-                candidate = $"{stem}-{index}{extension}";
-                index++;
-            }
-
-            File.Copy(sourcePath, Path.Combine(imagesDirectory, candidate));
-            relativePath = "Images/" + candidate;
+            reference = Path.GetFullPath(sourcePath);
             return true;
         }
         catch (Exception exception)

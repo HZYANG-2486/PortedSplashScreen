@@ -9,10 +9,28 @@ public static class CustomSplashStyleValues
     public static readonly string[] Weights = ["Light", "Normal", "SemiBold", "Bold", "Black"];
 
     /// <summary>支持的图片填充方式。</summary>
-    public static readonly string[] Stretches = ["Uniform", "UniformToFill", "Fill"];
+    public static readonly string[] Stretches = ["None", "Fill", "UniformToFill", "Uniform", "Tile"];
+
+    /// <summary>填充方式的中文显示名，键与 <see cref="Stretches"/> 中的值一致。</summary>
+    public static readonly IReadOnlyDictionary<string, string> StretchDisplayNames =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["None"] = "居中",
+            ["Fill"] = "拉伸",
+            ["UniformToFill"] = "填充",
+            ["Uniform"] = "适应",
+            ["Tile"] = "平铺"
+        };
 
     /// <summary>支持的图形类型。</summary>
     public static readonly string[] Shapes = ["Rect", "Ellipse"];
+
+    /// <summary>支持的蒙版渐变类型。</summary>
+    public static readonly string[] MaskShapes = ["Linear", "Radial"];
+
+    /// <summary>把填充方式转为中文显示名，未知时返回“适应”。</summary>
+    public static string GetStretchDisplayName(string? value) =>
+        StretchDisplayNames.TryGetValue(NormalizeStretch(value), out var display) ? display : "适应";
 
     /// <summary>把任意字重名称归一化为支持的取值，未知时返回 Normal。</summary>
     public static string NormalizeWeight(string? value) => Normalize(value, Weights, "Normal");
@@ -22,6 +40,9 @@ public static class CustomSplashStyleValues
 
     /// <summary>把任意图形类型归一化为支持的取值，未知时返回 Rect。</summary>
     public static string NormalizeShape(string? value) => Normalize(value, Shapes, "Rect");
+
+    /// <summary>把任意蒙版类型归一化为支持的取值，未知时返回 Linear。</summary>
+    public static string NormalizeMask(string? value) => Normalize(value, MaskShapes, "Linear");
 
     /// <summary>把进度限制在 0~1。</summary>
     public static double NormalizeProgress(double progress) =>

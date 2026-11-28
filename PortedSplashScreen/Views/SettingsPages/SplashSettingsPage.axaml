@@ -336,19 +336,17 @@
                 <Run>Foremist © 2025 by DannyFeng is licensed under CC BY-NC-ND 4.0. To view a copy of this license, visit https://creativecommons.org/licenses/by-nc-nd/4.0/</Run>
             </TextBlock>
 
-            <controls:SettingsExpander Header="实验性：启动阶段继续播放"
-                                       Description="像素改由后台线程写入，并借助一个不可见动画让渲染线程持续重绘，尝试在 ClassIsland 启动占用 UI 线程时也让视频与动图继续播放。效果取决于渲染后端：当启动阶段窗口本身进入未响应状态时，画面仍可能短暂停滞。默认关闭。"
+            <controls:SettingsExpander Header="启动画面实现方式"
+                                       Description="默认内嵌播放最稳定。渲染线程与原生窗口属于实验选项，可在启动阶段 UI 线程繁忙时继续播放视频/动图；整个启动画面原生绘制目前仅对支持下原生窗口的区域生效，其余会自动回退。"
                                        IconSource="{ci:FluentIconSource &#xE890;}">
                 <controls:SettingsExpander.Footer>
-                    <ToggleSwitch IsChecked="{Binding Plugin.Settings.UseRenderThreadPlayback}" />
-                </controls:SettingsExpander.Footer>
-            </controls:SettingsExpander>
-
-            <controls:SettingsExpander Header="实验性：原生窗口播放视频"
-                                       Description="在独立线程上创建 Windows 原生子窗口，用 GDI 直接绘制视频帧，不依赖 Avalonia UI 线程，启动阶段界面未响应时也能继续播放。仅 Adobe Photoshop 样式且背景为视频时生效，覆盖插图区域、不改变原有布局；创建失败会自动回退。默认关闭。"
-                                       IconSource="{ci:FluentIconSource &#xE7F4;}">
-                <controls:SettingsExpander.Footer>
-                    <ToggleSwitch IsChecked="{Binding Plugin.Settings.UseNativeWindowPlayback}" />
+                    <ComboBox x:Name="RenderingModeBox" MinWidth="260"
+                              SelectedIndex="{Binding Plugin.Settings.SplashRenderingMode}">
+                        <ComboBoxItem Content="内嵌播放（默认）" />
+                        <ComboBoxItem Content="渲染线程继续播放（实验）" />
+                        <ComboBoxItem Content="原生窗口媒体播放（实验，仅 Windows/Photoshop）" />
+                        <ComboBoxItem Content="整个启动画面原生绘制（实验）" />
+                    </ComboBox>
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 

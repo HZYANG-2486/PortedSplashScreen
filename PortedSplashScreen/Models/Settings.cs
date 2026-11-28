@@ -1,4 +1,5 @@
-﻿using Avalonia.Media;
+﻿using System.Text.Json.Serialization;
+using Avalonia.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace PortedSplashScreen.Models;
@@ -113,16 +114,25 @@ public partial class Settings : ObservableObject
     [ObservableProperty] private string _ffmpegPath = "";
 
     /// <summary>
-    /// 实验性：像素由后台线程写入，并借助一个不可见动画让渲染线程持续重绘，
-    /// 尝试在启动阶段 UI 线程繁忙时继续播放视频与动图。默认关闭。
+    /// 启动画面的实现方式：
+    /// 0 内嵌播放（默认）；1 渲染线程继续播放（实验）；2 原生窗口媒体播放（实验，仅 Windows/Photoshop）；
+    /// 3 整个启动画面原生绘制（实验，当前仅对支持的区域生效，其余自动回退）。
     /// </summary>
-    [ObservableProperty] private bool _useRenderThreadPlayback = false;
+    [ObservableProperty] private int _splashRenderingMode = 0;
 
     /// <summary>
-    /// 实验性：用独立线程上的 Windows 原生子窗口绘制视频，完全绕开 Avalonia 的 UI 线程。
-    /// 目前仅对 Adobe Photoshop 样式的插图区域生效，失败时自动回退。
+    /// 实验性：像素由后台线程写入，并借助一个不可见动画让渲染线程持续重绘。
+    /// 由 <see cref="SplashRenderingMode"/> 派生，便于沿用旧代码。
     /// </summary>
-    [ObservableProperty] private bool _useNativeWindowPlayback = false;
+    [JsonIgnore]
+    public bool UseRenderThreadPlayback => SplashRenderingMode is 1 or 3;
+
+    /// <summary>
+    /// 实验性：用独立线程上的原生子窗口绘制视频。
+    /// 由 <see cref="SplashRenderingMode"/> 派生，便于沿用旧代码。
+    /// </summary>
+    [JsonIgnore]
+    public bool UseNativeWindowPlayback => SplashRenderingMode is 2 or 3;
 }
 
 /// <summary>
