@@ -395,12 +395,9 @@ public static class CustomSplashStyleRenderer
 
         for (var index = 0; index + 3 < buffer.Length; index += 4)
         {
-            // 像素格式为 BGRA
-            var luminance = (int)(buffer[index + 2] * 0.2126 +
-                                  buffer[index + 1] * 0.7152 +
-                                  buffer[index] * 0.0722);
-            var alpha = invert ? luminance : 255 - luminance;
-            buffer[index + 3] = (byte)Math.Clamp(alpha, 0, 255);
+            // 像素格式为 BGRA；保留原图透明度
+            buffer[index + 3] = CustomSplashStyleValues.MaskAlphaFromBgra(
+                buffer[index], buffer[index + 1], buffer[index + 2], buffer[index + 3], invert);
         }
 
         var writeable = new WriteableBitmap(size, new Vector(96, 96),

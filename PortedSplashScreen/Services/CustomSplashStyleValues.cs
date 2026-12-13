@@ -53,8 +53,18 @@ public static class CustomSplashStyleValues
         Math.Max(0, width) * NormalizeProgress(progress);
 
     /// <summary>
-    /// 校验颜色是否为 <c>#RRGGBB</c> 或 <c>#AARRGGBB</c> 形式。
+    /// 把 BGRA 像素转换为图片蒙版的透明度：黑色不透明、白色透明，可反转，
+    /// 并与原图透明度相乘，避免透明背景被当成黑色而整块显示。
     /// </summary>
+    public static byte MaskAlphaFromBgra(byte blue, byte green, byte red, byte alpha, bool invert)
+    {
+        var luminance = (int)Math.Round(0.2126 * red + 0.7152 * green + 0.0722 * blue);
+        var shade = invert ? luminance : 255 - luminance;
+        var scaled = shade * (alpha / 255d);
+        return (byte)Math.Clamp((int)Math.Round(scaled), 0, 255);
+    }
+
+    /// <summary>校验颜色是否为 <c>#RRGGBB</c> 或 <c>#AARRGGBB</c> 形式。</summary>
     public static bool IsValidColor(string? color)
     {
         if (string.IsNullOrWhiteSpace(color))

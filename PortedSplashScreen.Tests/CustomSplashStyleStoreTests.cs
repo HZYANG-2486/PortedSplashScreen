@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using PortedSplashScreen.Models;
 using PortedSplashScreen.Services;
 
@@ -248,7 +249,7 @@ public sealed class CustomSplashStyleStoreTests : IDisposable
 
         var json = CustomSplashStyleSerializer.Serialize(style);
         Assert.True(CustomSplashStyleSerializer.TryDeserialize(json, out var restored, out var error), error);
-        var mask = Assert.Single(restored!.Elements.Where(e => e.Kind == CustomSplashElement.KindMask));
+        var mask = Assert.Single(restored!.Elements, e => e.Kind == CustomSplashElement.KindMask);
         Assert.Equal("mask.png", mask.ImageKey);
         Assert.True(mask.MaskInvert);
         Assert.True(mask.MaskAnimate);
@@ -302,5 +303,150 @@ public sealed class CustomSplashStyleStoreTests : IDisposable
     public void IsAnimatedImageCandidate_DetectsGifAndWebp(string? path, bool expected)
     {
         Assert.Equal(expected, StyleMedia.IsAnimatedImageCandidate(path));
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1000, true)]
+    [InlineData(-0.01, false)]
+    [InlineData(1000.01, false)]
+    public void Validate_CornerRadiusBoundaries(double value, bool valid)
+    {
+        var style = CustomSplashStyleStore.CreateBlank("圆角边界");
+        style.CornerRadius = value;
+
+        Assert.Equal(valid, CustomSplashStyleSerializer.Validate(style) == null);
+    }
+
+    [Fact]
+    public void Serialize_RoundTripsExtremeMaskAngle()
+    {
+        var style = CustomSplashStyleStore.CreateBlank("角度");
+        style.Elements.Add(new CustomSplashElement
+        {
+            Kind = CustomSplashElement.KindMask,
+            MaskAngle = -720.5
+        });
+
+        Assert.True(CustomSplashStyleSerializer.TryDeserialize(
+            CustomSplashStyleSerializer.Serialize(style), out var restored, out var error), error);
+        var mask = Assert.Single(restored!.Elements, e => e.Kind == CustomSplashElement.KindMask);
+        Assert.Equal(-720.5, mask.MaskAngle);
+    }
+
+    [Fact]
+    public void TryImportPackage_WithoutStyleJson_Fails()
+    {
+        Directory.CreateDirectory(_root);
+        var package = Path.Combine(Path.GetTempPath(),
+            "ported-splash-empty-" + Guid.NewGuid().ToString("N") + ".zip");
+        try
+        {
+            using (var zip = ZipFile.Open(package, ZipArchiveMode.Create))
+            {
+                var entry = zip.CreateEntry("assets/pic.png");
+                using var stream = entry.Open();
+                stream.Write([1, 2, 3]);
+            }
+
+            Assert.False(CustomSplashStyleStore.TryImport(package, out var fileName, out var error));
+            Assert.Null(fileName);
+            Assert.Contains("style.json", error);
+        }
+        finally
+        {
+            if (File.Exists(package))
+            {
+                File.Delete(package);
+            }
+        }
+    }
+
+    [Fact]
+    public void ExportPackage_WithMissingAsset_KeepsOriginalReference()
+    {
+        Directory.CreateDirectory(_root);
+        var missing = Path.Combine(_root, "missing.png");
+        var style = CustomSplashStyleStore.CreateBlank("缺图打包");
+        style.Images.Add(missing);
+        style.Elements.Add(new CustomSplashElement
+        {
+            Kind = CustomSplashElement.KindImage,
+            Width = 50,
+            Height = 50,
+            ImageKey = missing
+        });
+
+        var package = Path.Combine(Path.GetTempPath(),
+            "ported-splash-missing-" + Guid.NewGuid().ToString("N") + ".zip");
+        try
+        {
+            Assert.True(CustomSplashStyleStore.TryExport(style, package, out var error), error);
+            Assert.True(CustomSplashStyleStore.TryImport(package, out var fileName, out error), error);
+
+            var imported = CustomSplashStyleStore.Load(fileName);
+            var image = Assert.Single(imported!.Elements,
+                e => e.Kind == CustomSplashElement.KindImage);
+            Assert.Equal(missing, image.ImageKey);
+        }
+        finally
+        {
+            if (File.Exists(package))
+            {
+                File.Delete(package);
+            }
+        }
+    }
+
+    [Fact]
+    public void TryImportPackage_SanitizesTraversalEntryNames()
+    {
+        Directory.CreateDirectory(_root);
+        var style = CustomSplashStyleStore.CreateBlank("解压安全");
+        style.Images.Add("assets/../evil.png");
+        style.Elements.Add(new CustomSplashElement
+        {
+            Kind = CustomSplashElement.KindMask,
+            Width = 10,
+            Height = 10,
+            ImageKey = "assets/../evil.png"
+        });
+
+        var package = Path.Combine(Path.GetTempPath(),
+            "ported-splash-traversal-" + Guid.NewGuid().ToString("N") + ".zip");
+        try
+        {
+            using (var zip = ZipFile.Open(package, ZipArchiveMode.Create))
+            {
+                var styleEntry = zip.CreateEntry("style.json");
+                using (var writer = new StreamWriter(styleEntry.Open()))
+                {
+                    writer.Write(CustomSplashStyleSerializer.Serialize(style));
+                }
+
+                var assetEntry = zip.CreateEntry("assets/../evil.png");
+                using var stream = assetEntry.Open();
+                stream.Write([1, 2, 3]);
+            }
+
+            Assert.True(CustomSplashStyleStore.TryImport(package, out var fileName, out var error), error);
+            Assert.NotNull(fileName);
+
+            // 不允许解压到样式根目录之外
+            Assert.False(File.Exists(Path.Combine(_root, "evil.png")));
+            var stem = Path.GetFileNameWithoutExtension(fileName!);
+            Assert.True(File.Exists(Path.Combine(_root, stem + "-assets", "evil.png")));
+
+            var imported = CustomSplashStyleStore.Load(fileName);
+            var mask = Assert.Single(imported!.Elements, e => e.Kind == CustomSplashElement.KindMask);
+            Assert.Equal(stem + "-assets/evil.png", mask.ImageKey);
+        }
+        finally
+        {
+            if (File.Exists(package))
+            {
+                File.Delete(package);
+            }
+        }
     }
 }

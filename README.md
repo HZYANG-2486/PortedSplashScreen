@@ -33,6 +33,10 @@ PortedSplashScreen增加了有关圆角，网络图片与轮播的拓展功能
 
 内置启动背景（Android Studio、Adobe Photoshop 两种启动屏幕使用的插画）为第三方作品，由于某些原因，图片**不随本插件分发**。插件会在需要时自动从原版仓库下载
 
+## 设计参考
+
+自定义启动画面设计器的“元素 + 属性”拆分、样式包（含资源）导入导出等设计，参考了同类项目 [OhMyLockScreen](https://github.com/HelloWRC/OhMyLockScreen) 的组件系统与特性系统思路。
+
 ## 许可
 
 原项目基于 GNU General Public License v3.0 许可。

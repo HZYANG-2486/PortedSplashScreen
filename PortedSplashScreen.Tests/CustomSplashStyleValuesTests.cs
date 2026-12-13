@@ -91,6 +91,70 @@ public class CustomSplashStyleValuesTests
     }
 
     [Theory]
+    [InlineData(null, "Uniform")]
+    [InlineData("", "Uniform")]
+    [InlineData("   ", "Uniform")]
+    [InlineData("UniFormToFill", "UniformToFill")]
+    public void NormalizeStretch_HandlesEmptyAndCaseInsensitiveValues(string? input, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.NormalizeStretch(input));
+    }
+
+    [Theory]
+    [InlineData(null, "Linear")]
+    [InlineData("", "Linear")]
+    [InlineData("   ", "Linear")]
+    [InlineData("RADIAL", "Radial")]
+    public void NormalizeMask_HandlesEmptyAndCaseInsensitiveValues(string? input, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.NormalizeMask(input));
+    }
+
+    [Theory]
+    [InlineData(null, "适应")]
+    [InlineData("", "适应")]
+    [InlineData("   ", "适应")]
+    public void GetStretchDisplayName_FallsBackForEmptyValues(string? input, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.GetStretchDisplayName(input));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, 255, false, 255)]      // 黑色 -> 完全显示蒙版
+    [InlineData(255, 255, 255, 255, false, 0)]  // 白色 -> 完全透明
+    [InlineData(128, 128, 128, 255, false, 127)]
+    [InlineData(0, 0, 0, 255, true, 0)]
+    [InlineData(255, 255, 255, 255, true, 255)]
+    [InlineData(0, 0, 0, 0, false, 0)]          // 原图透明 -> 不显示
+    [InlineData(255, 255, 255, 0, true, 0)]
+    [InlineData(0, 0, 0, 128, false, 128)]      // 半透明黑色
+    [InlineData(255, 255, 255, 128, true, 128)] // 半透明白色 + 反转
+    [InlineData(0, 0, 255, 255, false, 201)]    // 纯红
+    [InlineData(0, 255, 0, 255, false, 73)]     // 纯绿
+    [InlineData(255, 0, 0, 255, false, 237)]    // 纯蓝
+    public void MaskAlphaFromBgra_ComputesLuminanceAndKeepsSourceAlpha(
+        int blue, int green, int red, int alpha, bool invert, int expected)
+    {
+        var actual = CustomSplashStyleValues.MaskAlphaFromBgra(
+            (byte)blue, (byte)green, (byte)red, (byte)alpha, invert);
+        Assert.Equal((byte)expected, actual);
+    }
+
+    [Fact]
+    public void MaskAlphaFromBgra_AlwaysReturnsByteRange()
+    {
+        for (var value = 0; value <= 255; value += 17)
+        {
+            var normal = CustomSplashStyleValues.MaskAlphaFromBgra(
+                (byte)value, (byte)value, (byte)value, 255, false);
+            var inverted = CustomSplashStyleValues.MaskAlphaFromBgra(
+                (byte)value, (byte)value, (byte)value, 255, true);
+            Assert.InRange(normal, (byte)0, (byte)255);
+            Assert.InRange(inverted, (byte)0, (byte)255);
+        }
+    }
+
+    [Theory]
     [InlineData("Radial", "Radial")]
     [InlineData("linear", "Linear")]
     [InlineData("diagonal", "Linear")]
