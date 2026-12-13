@@ -16,6 +16,7 @@ public static class CustomSplashFeatureRegistry
         new(CustomSplashFeatureKinds.Corner, "圆角"),
         new(CustomSplashFeatureKinds.Outline, "描边"),
         new(CustomSplashFeatureKinds.Shadow, "阴影"),
+        new(CustomSplashFeatureKinds.Mask, "蒙版"),
         new(CustomSplashFeatureKinds.Opacity, "不透明度"),
         new(CustomSplashFeatureKinds.Rotate, "旋转")
     ];

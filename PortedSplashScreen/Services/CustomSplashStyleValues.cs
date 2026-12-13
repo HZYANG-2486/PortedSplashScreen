@@ -64,6 +64,15 @@ public static class CustomSplashStyleValues
         return (byte)Math.Clamp((int)Math.Round(scaled), 0, 255);
     }
 
+    /// <summary>归一化蒙版类型：Linear / Radial / Image。</summary>
+    public static string NormalizeFeatureMask(string? mode) =>
+        mode?.Trim().ToLowerInvariant() switch
+        {
+            "radial" => "Radial",
+            "image" => "Image",
+            _ => "Linear"
+        };
+
     /// <summary>校验颜色是否为 <c>#RRGGBB</c> 或 <c>#AARRGGBB</c> 形式。</summary>
     public static bool IsValidColor(string? color)
     {

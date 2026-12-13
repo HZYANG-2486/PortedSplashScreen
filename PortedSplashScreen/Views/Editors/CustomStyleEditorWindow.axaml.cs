@@ -714,88 +714,9 @@ public partial class CustomStyleEditorWindow : Window
         AddNumberRow("层级", element.Layer,
             value => { if (_selected is { } el) el.Layer = (int)value; RefreshSelectedContent(); });
 
-        switch (element.Kind)
+        foreach (var property in CustomSplashComponentRegistry.Get(element.Kind).Properties)
         {
-            case CustomSplashElement.KindText:
-                AddTextRow("文字", element.Text, value =>
-                {
-                    element.Text = value;
-                    RefreshSelectedContent();
-                });
-                AddNumberRow("字号", element.FontSize, value =>
-                {
-                    element.FontSize = Math.Max(1, value);
-                    RefreshSelectedContent();
-                });
-                AddWeightRow(element);
-                AddSwitchRow("斜体", element.Italic, value =>
-                {
-                    element.Italic = value;
-                    RefreshSelectedContent();
-                });
-                AddColorRow("颜色", element.Foreground, value =>
-                {
-                    element.Foreground = value;
-                    RefreshSelectedContent();
-                });
-                break;
-
-            case CustomSplashElement.KindImage:
-                AddImageKeyRow(element);
-                AddStretchRow(element);
-                break;
-
-            case CustomSplashElement.KindShape:
-                AddShapeRow(element);
-                AddColorRow("颜色", element.Foreground, value =>
-                {
-                    element.Foreground = value;
-                    RefreshSelectedContent();
-                });
-                break;
-
-            case CustomSplashElement.KindProgress:
-                AddColorRow("进度色", element.Foreground, value =>
-                {
-                    element.Foreground = value;
-                    RefreshSelectedContent();
-                });
-                AddColorRow("轨道色", element.TrackColor, value =>
-                {
-                    element.TrackColor = value;
-                    RefreshSelectedContent();
-                });
-                break;
-
-            case CustomSplashElement.KindMask:
-                AddMaskImageRow(element);
-                AddMaskShapeRow(element);
-                AddColorRow("起始色", element.Foreground, value =>
-                {
-                    element.Foreground = value;
-                    RefreshSelectedContent();
-                });
-                AddColorRow("结束色", element.MaskEndColor, value =>
-                {
-                    element.MaskEndColor = value;
-                    RefreshSelectedContent();
-                });
-                AddNumberRow("角度", element.MaskAngle, value =>
-                {
-                    element.MaskAngle = value;
-                    RefreshSelectedContent();
-                });
-                AddSwitchRow("动态旋转", element.MaskAnimate, value =>
-                {
-                    element.MaskAnimate = value;
-                    RefreshSelectedContent();
-                });
-                AddSwitchRow("黑白反转", element.MaskInvert, value =>
-                {
-                    element.MaskInvert = value;
-                    RefreshSelectedContent();
-                });
-                break;
+            AddComponentProperty(element, property);
         }
 
         AddCommonFeatureSection(element);
@@ -831,6 +752,165 @@ public partial class CustomStyleEditorWindow : Window
         };
         ElementSettingsHost.Children.Add(deleteButton);
     }
+
+    private void AddComponentProperty(CustomSplashElement element,
+        CustomSplashPropertyDescriptor property)
+    {
+        switch (property.Editor)
+        {
+            case CustomSplashPropertyEditor.Text:
+                AddTextRow(property.Label, property.Get(element) as string ?? "", value =>
+                {
+                    property.Set(element, value);
+                    RefreshSelectedContent();
+                });
+                break;
+
+            case CustomSplashPropertyEditor.Number:
+                AddNumberRow(property.Label, AsDouble(property.Get(element)), value =>
+                {
+                    property.Set(element, Math.Clamp(value, property.Min, property.Max));
+                    RefreshSelectedContent();
+                });
+                break;
+
+            case CustomSplashPropertyEditor.Color:
+                AddColorRow(property.Label, property.Get(element) as string ?? "", value =>
+                {
+                    property.Set(element, value);
+                    RefreshSelectedContent();
+                });
+                break;
+
+            case CustomSplashPropertyEditor.Switch:
+                AddSwitchRow(property.Label, property.Get(element) is true, value =>
+                {
+                    property.Set(element, value);
+                    RefreshSelectedContent();
+                });
+                break;
+
+            case CustomSplashPropertyEditor.Combo:
+                AddComponentComboRow(element, property);
+                break;
+
+            case CustomSplashPropertyEditor.Image:
+                AddComponentImageRow(element, property, allowVideo: true);
+                break;
+
+            case CustomSplashPropertyEditor.MaskImage:
+                AddComponentImageRow(element, property, allowVideo: false);
+                break;
+        }
+    }
+
+    private void AddComponentComboRow(CustomSplashElement element,
+        CustomSplashPropertyDescriptor property)
+    {
+        var options = property.Options ?? [];
+        var current = property.Get(element) as string ?? "";
+        var combo = new ComboBox
+        {
+            ItemsSource = options,
+            SelectedItem = options.FirstOrDefault(option =>
+                option.Value.Equals(current, StringComparison.OrdinalIgnoreCase)),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_syncing || combo.SelectedItem is not CustomSplashPropertyOption option)
+            {
+                return;
+            }
+
+            PushUndo();
+            property.Set(element, option.Value);
+            RefreshSelectedContent();
+        };
+        AddRow(property.Label, combo);
+    }
+
+    private void AddComponentImageRow(CustomSplashElement element,
+        CustomSplashPropertyDescriptor property, bool allowVideo)
+    {
+        var panel = new StackPanel { Spacing = 4 };
+        var current = property.Get(element) as string ?? "";
+        var combo = new ComboBox
+        {
+            ItemsSource = _style.Images,
+            SelectedItem = current,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_syncing)
+            {
+                return;
+            }
+
+            PushUndo();
+            property.Set(element, combo.SelectedItem as string ?? "");
+            RefreshSelectedContent();
+        };
+        panel.Children.Add(combo);
+
+        var pick = new Button
+        {
+            Content = allowVideo ? "选择图片或视频…" : "选择图片…",
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        pick.Click += async (_, _) =>
+        {
+            var reference = await PickImageReferenceAsync(
+                allowVideo ? "选择样式图片或视频" : "选择图片", allowVideo);
+            if (reference == null)
+            {
+                return;
+            }
+
+            PushUndo();
+            property.Set(element, reference);
+            BuildCanvas();
+            SelectElement(element);
+            StatusText.Text = $"已加入图片：{reference}";
+        };
+
+        var clear = new Button { Content = "清除" };
+        clear.Click += (_, _) =>
+        {
+            PushUndo();
+            property.Set(element, "");
+            RefreshSelectedContent();
+            BuildElementSettings();
+        };
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        buttons.Children.Add(pick);
+        buttons.Children.Add(clear);
+        panel.Children.Add(buttons);
+
+        if (!string.IsNullOrWhiteSpace(property.Hint))
+        {
+            panel.Children.Add(new TextBlock
+            {
+                Text = property.Hint,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
+                TextWrapping = TextWrapping.Wrap
+            });
+        }
+
+        AddRow(property.Label, panel);
+    }
+
+    private static double AsDouble(object? value) => value switch
+    {
+        double number => number,
+        float number => number,
+        int number => number,
+        long number => number,
+        _ => 0
+    };
 
     private void AddCommonFeatureSection(CustomSplashElement element)
     {
@@ -913,6 +993,153 @@ public partial class CustomStyleEditorWindow : Window
                     RefreshSelectedContent();
                 });
             });
+
+        AddFeatureSwitchRow(element, CustomSplashFeatureKinds.Mask, "蒙版",
+            feature =>
+            {
+                feature.Mode = "Linear";
+                feature.Color = "#FFFFFFFF";
+                feature.EndColor = "#00000000";
+                feature.Angle = 0;
+            },
+            feature => BuildMaskFeatureDetails(feature));
+    }
+
+    private void BuildMaskFeatureDetails(ElementFeature feature)
+    {
+        var mode = CustomSplashStyleValues.NormalizeFeatureMask(feature.Mode);
+        var options = new List<NamedOption>
+        {
+            new("Linear", "线性渐变"),
+            new("Radial", "径向渐变"),
+            new("Image", "图片蒙版")
+        };
+        AddFeatureComboRow("蒙版类型", mode, options, value =>
+        {
+            feature.Mode = value;
+            BuildElementSettings();
+            RefreshSelectedContent();
+        });
+
+        if (mode == "Image")
+        {
+            AddFeatureImageRow(feature);
+            AddSwitchRow("黑白反转", feature.Invert, value =>
+            {
+                feature.Invert = value;
+                RefreshSelectedContent();
+            });
+            return;
+        }
+
+        AddColorRow("蒙版起始", feature.Color, value =>
+        {
+            feature.Color = value;
+            RefreshSelectedContent();
+        });
+        AddColorRow("蒙版结束", feature.EndColor, value =>
+        {
+            feature.EndColor = value;
+            RefreshSelectedContent();
+        });
+
+        if (mode == "Linear")
+        {
+            AddNumberRow("蒙版角度", feature.Angle, value =>
+            {
+                feature.Angle = Math.Clamp(value, -360, 360);
+                RefreshSelectedContent();
+            });
+        }
+
+        AddSwitchRow("动态旋转", feature.Animate, value =>
+        {
+            feature.Animate = value;
+            RefreshSelectedContent();
+        });
+    }
+
+    private void AddFeatureComboRow(string label, string current,
+        IReadOnlyList<NamedOption> options, Action<string> changed)
+    {
+        var combo = new ComboBox
+        {
+            ItemsSource = options,
+            SelectedItem = options.FirstOrDefault(option =>
+                option.Value.Equals(current, StringComparison.OrdinalIgnoreCase)),
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_syncing || combo.SelectedItem is not NamedOption option)
+            {
+                return;
+            }
+
+            PushUndo();
+            changed(option.Value);
+        };
+        AddRow(label, combo);
+    }
+
+    private void AddFeatureImageRow(ElementFeature feature)
+    {
+        var panel = new StackPanel { Spacing = 4 };
+        var combo = new ComboBox
+        {
+            ItemsSource = _style.Images,
+            SelectedItem = feature.ImageKey,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        combo.SelectionChanged += (_, _) =>
+        {
+            if (_syncing)
+            {
+                return;
+            }
+
+            PushUndo();
+            feature.ImageKey = combo.SelectedItem as string ?? "";
+            RefreshSelectedContent();
+        };
+        panel.Children.Add(combo);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var pick = new Button { Content = "选择蒙版图片…" };
+        pick.Click += async (_, _) =>
+        {
+            var reference = await PickImageReferenceAsync("选择蒙版图片");
+            if (reference == null)
+            {
+                return;
+            }
+
+            PushUndo();
+            feature.ImageKey = reference;
+            BuildElementSettings();
+            RefreshSelectedContent();
+        };
+        var clear = new Button { Content = "清除" };
+        clear.Click += (_, _) =>
+        {
+            PushUndo();
+            feature.ImageKey = "";
+            RefreshSelectedContent();
+            BuildElementSettings();
+        };
+        buttons.Children.Add(pick);
+        buttons.Children.Add(clear);
+        panel.Children.Add(buttons);
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = "图片蒙版按亮度生效：黑色区域保留控件，白色区域隐藏；可打开“黑白反转”。",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        AddRow("蒙版图片", panel);
     }
 
     private void AddFeatureSwitchRow(CustomSplashElement element, string kind, string label,
@@ -1089,236 +1316,55 @@ public partial class CustomStyleEditorWindow : Window
         AddRow(label, picker);
     }
 
-    private void AddWeightRow(CustomSplashElement element)
-    {
-        var combo = new ComboBox
-        {
-            ItemsSource = CustomSplashStyleValues.Weights,
-            SelectedItem = CustomSplashStyleValues.NormalizeWeight(element.FontWeight),
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (_syncing || combo.SelectedItem is not string weight)
-            {
-                return;
-            }
-
-            PushUndo();
-            element.FontWeight = weight;
-            RefreshSelectedContent();
-        };
-        AddRow("字重", combo);
-    }
-
-    private void AddStretchRow(CustomSplashElement element)
-    {
-        var options = CustomSplashStyleValues.Stretches
-            .Select(value => new NamedOption(value, CustomSplashStyleValues.GetStretchDisplayName(value)))
-            .ToList();
-        var current = CustomSplashStyleValues.NormalizeStretch(element.Stretch);
-        var combo = new ComboBox
-        {
-            ItemsSource = options,
-            SelectedItem = options.FirstOrDefault(option => option.Value == current),
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (_syncing || combo.SelectedItem is not NamedOption option)
-            {
-                return;
-            }
-
-            PushUndo();
-            element.Stretch = option.Value;
-            RefreshSelectedContent();
-        };
-        AddRow("填充方式", combo);
-    }
-
-    private void AddMaskShapeRow(CustomSplashElement element)
-    {
-        var options = new List<NamedOption>
-        {
-            new(CustomSplashStyleValues.MaskShapes[0], "线性渐变"),
-            new(CustomSplashStyleValues.MaskShapes[1], "径向渐变")
-        };
-        var current = CustomSplashStyleValues.NormalizeMask(element.MaskShape);
-        var combo = new ComboBox
-        {
-            ItemsSource = options,
-            SelectedItem = options.FirstOrDefault(option => option.Value == current),
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (_syncing || combo.SelectedItem is not NamedOption option)
-            {
-                return;
-            }
-
-            PushUndo();
-            element.MaskShape = option.Value;
-            RefreshSelectedContent();
-        };
-        AddRow("蒙版类型", combo);
-    }
-
     /// <summary>ComboBox 中显示中文、保存英文值的选项。</summary>
     private sealed record NamedOption(string Value, string Display)
     {
         public override string ToString() => Display;
     }
 
-    private void AddShapeRow(CustomSplashElement element)
+    private async Task<string?> PickImageReferenceAsync(string title, bool allowVideo = false)
     {
-        var combo = new ComboBox
+        var filters = new List<FilePickerFileType>
         {
-            ItemsSource = CustomSplashStyleValues.Shapes,
-            SelectedItem = CustomSplashStyleValues.NormalizeShape(element.Shape),
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (_syncing || combo.SelectedItem is not string shape)
+            new("图片")
             {
-                return;
+                Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"]
             }
-
-            PushUndo();
-            element.Shape = shape;
-            RefreshSelectedContent();
         };
-        AddRow("图形", combo);
-    }
-
-    private void AddMaskImageRow(CustomSplashElement element)
-    {
-        var panel = new StackPanel { Spacing = 4 };
-        var combo = new ComboBox
+        if (allowVideo)
         {
-            ItemsSource = _style.Images,
-            SelectedItem = element.ImageKey,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (_syncing)
+            filters.Add(new FilePickerFileType("视频")
             {
-                return;
-            }
+                Patterns = ["*.mp4", "*.webm", "*.mov", "*.mkv", "*.m4v", "*.avi"]
+            });
+        }
 
-            PushUndo();
-            element.ImageKey = combo.SelectedItem as string ?? "";
-            RefreshSelectedContent();
-        };
-        panel.Children.Add(combo);
-
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var pick = new Button { Content = "选择蒙版图片…" };
-        pick.Click += async (_, _) => await PickMaskImageAsync(element);
-        var clear = new Button { Content = "清除" };
-        clear.Click += (_, _) =>
-        {
-            PushUndo();
-            element.ImageKey = "";
-            RefreshSelectedContent();
-            BuildElementSettings();
-        };
-        buttons.Children.Add(pick);
-        buttons.Children.Add(clear);
-        panel.Children.Add(buttons);
-
-        panel.Children.Add(new TextBlock
-        {
-            Text = "图片蒙版按亮度生效：黑色区域显示蒙版颜色，白色区域透明；打开“黑白反转”可交换。",
-            FontSize = 11,
-            Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
-            TextWrapping = TextWrapping.Wrap
-        });
-
-        AddRow("蒙版图片", panel);
-    }
-
-    private async Task PickMaskImageAsync(CustomSplashElement element)
-    {
         var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "选择蒙版图片",
+            Title = title,
             AllowMultiple = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("图片")
-                {
-                    Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"]
-                }
-            ]
+            FileTypeFilter = filters
         });
         if (files.Count == 0)
         {
-            return;
+            return null;
         }
 
         var source = files[0].TryGetLocalPath() ?? files[0].Path.LocalPath;
         if (!CustomSplashStyleStore.TryImportImage(source, out var reference, out var error) ||
             reference == null)
         {
-            StatusText.Text = $"导入蒙版图片失败：{error}";
-            return;
+            StatusText.Text = $"导入图片失败：{error}";
+            return null;
         }
 
-        PushUndo();
         if (!_style.Images.Contains(reference, StringComparer.OrdinalIgnoreCase))
         {
             _style.Images.Add(reference);
         }
 
-        element.ImageKey = reference;
         _images[reference] = await StyleImageLoader.LoadAsync(reference);
-        BuildCanvas();
-        SelectElement(element);
-        StatusText.Text = $"已设置蒙版图片：{Path.GetFileName(reference)}";
-    }
-
-    private void AddImageKeyRow(CustomSplashElement element)
-    {
-        var panel = new StackPanel { Spacing = 4 };
-        var combo = new ComboBox
-        {
-            ItemsSource = _style.Images,
-            SelectedItem = element.ImageKey,
-            HorizontalAlignment = HorizontalAlignment.Stretch
-        };
-        combo.SelectionChanged += (_, _) =>
-        {
-            if (_syncing)
-            {
-                return;
-            }
-
-            PushUndo();
-            element.ImageKey = combo.SelectedItem as string ?? "";
-            RefreshSelectedContent();
-        };
-        panel.Children.Add(combo);
-
-        var button = new Button { Content = "选择图片或视频…", HorizontalAlignment = HorizontalAlignment.Left };
-        button.Click += async (_, _) => await PickImageAsync(element);
-        panel.Children.Add(button);
-
-        if (FfmpegProvider.IsVideoFile(element.ImageKey))
-        {
-            panel.Children.Add(new TextBlock
-            {
-                Text = "视频会在设置页预览和真实启动时播放，设计器中显示为占位。",
-                FontSize = 11,
-                Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
-                TextWrapping = TextWrapping.Wrap
-            });
-        }
-
-        AddRow("图片", panel);
+        return reference;
     }
 
     private async void OnPickCanvasBackgroundClick(object? sender, RoutedEventArgs e)
@@ -1371,51 +1417,6 @@ public partial class CustomStyleEditorWindow : Window
         _style.BackgroundImage = null;
         BuildCanvas();
         StatusText.Text = "已清除背景图片。";
-    }
-
-    private async Task PickImageAsync(CustomSplashElement element)
-    {
-        var storageProvider = StorageProvider;
-        var files = await storageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "选择样式图片或视频",
-            AllowMultiple = false,
-            FileTypeFilter =
-            [
-                new FilePickerFileType("图片")
-                {
-                    Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp", "*.gif"]
-                },
-                new FilePickerFileType("视频")
-                {
-                    Patterns = ["*.mp4", "*.webm", "*.mov", "*.mkv", "*.m4v", "*.avi"]
-                }
-            ]
-        });
-        if (files.Count == 0)
-        {
-            return;
-        }
-
-        var source = files[0].TryGetLocalPath() ?? files[0].Path.LocalPath;
-        if (!CustomSplashStyleStore.TryImportImage(source, out var relativePath, out var error) ||
-            relativePath == null)
-        {
-            StatusText.Text = $"导入图片失败：{error}";
-            return;
-        }
-
-        PushUndo();
-        if (!_style.Images.Contains(relativePath, StringComparer.OrdinalIgnoreCase))
-        {
-            _style.Images.Add(relativePath);
-        }
-
-        element.ImageKey = relativePath;
-        _images[relativePath] = await StyleImageLoader.LoadAsync(relativePath);
-        BuildCanvas();
-        SelectElement(element);
-        StatusText.Text = $"已加入图片：{relativePath}";
     }
 
     private void AddSwitchRow(string label, bool value, Action<bool> apply)

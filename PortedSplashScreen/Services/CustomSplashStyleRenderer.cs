@@ -3,11 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Media.Imaging;
-using Avalonia.Platform;
 using Avalonia.Threading;
 using PortedSplashScreen.Models;
-using System.Runtime.InteropServices;
 
 namespace PortedSplashScreen.Services;
 
@@ -143,7 +140,7 @@ public static class CustomSplashStyleRenderer
             _ => CreateText(element, context)
         };
 
-        var control = CustomSplashFeatureRenderer.Apply(baseControl, element);
+        var control = CustomSplashFeatureRenderer.Apply(baseControl, element, context);
         control.Width = Math.Max(0, element.Width);
         control.Height = Math.Max(0, element.Height);
         var opacity = CustomSplashFeatureRegistry.GetOpacity(element);
@@ -292,7 +289,7 @@ public static class CustomSplashStyleRenderer
         if (!string.IsNullOrWhiteSpace(element.ImageKey))
         {
             var source = context.ImageResolver?.Invoke(element.ImageKey);
-            var luminance = CreateLuminanceMask(source, element.MaskInvert);
+            var luminance = CustomSplashMaskRenderer.CreateLuminanceMask(source, element.MaskInvert);
             if (luminance != null)
             {
                 var overlay = new Rectangle
@@ -368,53 +365,6 @@ public static class CustomSplashStyleRenderer
         context.MediaPlayers?.Add(new ActionDisposable(timer.Stop));
 
         return host;
-    }
-
-    /// <summary>把静态图片转换为亮度蒙版：黑色不透明、白色透明（可反转）。</summary>
-    private static IImageBrushSource? CreateLuminanceMask(IImage? source, bool invert)
-    {
-        if (source is not Bitmap bitmap)
-        {
-            return null;
-        }
-
-        var size = bitmap.PixelSize;
-        if (size.Width <= 0 || size.Height <= 0)
-        {
-            return null;
-        }
-
-        var stride = size.Width * 4;
-        var buffer = new byte[stride * size.Height];
-        var handle = GCHandle.Alloc(buffer, GCHandleType.Pinned);
-        try
-        {
-            bitmap.CopyPixels(new PixelRect(0, 0, size.Width, size.Height),
-                handle.AddrOfPinnedObject(), buffer.Length, stride);
-        }
-        finally
-        {
-            handle.Free();
-        }
-
-        for (var index = 0; index + 3 < buffer.Length; index += 4)
-        {
-            // 像素格式为 BGRA；保留原图透明度
-            buffer[index + 3] = CustomSplashStyleValues.MaskAlphaFromBgra(
-                buffer[index], buffer[index + 1], buffer[index + 2], buffer[index + 3], invert);
-        }
-
-        var writeable = new WriteableBitmap(size, new Vector(96, 96),
-            PixelFormat.Bgra8888, AlphaFormat.Unpremul);
-        using (var frame = writeable.Lock())
-        {
-            for (var y = 0; y < size.Height; y++)
-            {
-                Marshal.Copy(buffer, y * stride, IntPtr.Add(frame.Address, y * frame.RowBytes), stride);
-            }
-        }
-
-        return writeable;
     }
 
     private static Color ParseColorBrush(string? color, Color fallback) =>

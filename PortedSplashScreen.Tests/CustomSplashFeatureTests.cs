@@ -305,6 +305,76 @@ public sealed class CustomSplashFeatureTests
         Assert.NotNull(CustomSplashStyleSerializer.Validate(style));
     }
 
+    [Theory]
+    [InlineData(null, "Linear")]
+    [InlineData("", "Linear")]
+    [InlineData("linear", "Linear")]
+    [InlineData("Radial", "Radial")]
+    [InlineData("image", "Image")]
+    [InlineData("unknown", "Linear")]
+    public void NormalizeFeatureMask_HandlesModes(string? mode, string expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.NormalizeFeatureMask(mode));
+    }
+
+    [Fact]
+    public void Serializer_AcceptsGradientMaskFeature()
+    {
+        var style = CreateStyle();
+        style.Elements.Add(new CustomSplashElement
+        {
+            Features =
+            [
+                new ElementFeature
+                {
+                    Kind = CustomSplashFeatureKinds.Mask,
+                    Mode = "Linear",
+                    Color = "#FFFFFFFF",
+                    EndColor = "#00000000",
+                    Angle = 45,
+                    Animate = true
+                }
+            ]
+        });
+
+        Assert.Null(CustomSplashStyleSerializer.Validate(style));
+    }
+
+    [Fact]
+    public void Serializer_RejectsMaskFeatureWithUnknownImage()
+    {
+        var style = CreateStyle();
+        style.Elements.Add(new CustomSplashElement
+        {
+            Features =
+            [
+                new ElementFeature
+                {
+                    Kind = CustomSplashFeatureKinds.Mask,
+                    Mode = "Image",
+                    ImageKey = "missing.png"
+                }
+            ]
+        });
+
+        Assert.NotNull(CustomSplashStyleSerializer.Validate(style));
+    }
+
+    [Fact]
+    public void ComponentRegistry_PropertiesCanReadDefaults()
+    {
+        foreach (var descriptor in CustomSplashComponentRegistry.All)
+        {
+            var element = descriptor.CreateDefault();
+            Assert.NotEmpty(descriptor.Properties);
+            foreach (var property in descriptor.Properties)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(property.Label));
+                _ = property.Get(element);
+            }
+        }
+    }
+
     private static CustomSplashStyle CreateStyle() => new()
     {
         SchemaVersion = CustomSplashStyle.CurrentSchemaVersion,

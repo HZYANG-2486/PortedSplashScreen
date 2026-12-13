@@ -11,8 +11,9 @@ namespace PortedSplashScreen.Services;
 /// </summary>
 internal static class CustomSplashFeatureRenderer
 {
-    /// <summary>依次应用圆角、描边、阴影。透明度与旋转由调用方设置在最外层。</summary>
-    public static Control Apply(Control control, CustomSplashElement element)
+    /// <summary>依次应用圆角、描边、阴影与蒙版。透明度与旋转由调用方设置在最外层。</summary>
+    public static Control Apply(Control control, CustomSplashElement element,
+        CustomSplashRenderContext context)
     {
         var corner = Math.Clamp(CustomSplashFeatureRegistry.GetCornerRadius(element), 0, 1000);
 
@@ -54,6 +55,15 @@ internal static class CustomSplashFeatureRenderer
                 }),
                 Child = control
             };
+        }
+
+        if (CustomSplashFeatureRegistry.Find(element, CustomSplashFeatureKinds.Mask) is { } mask)
+        {
+            var brush = CustomSplashMaskRenderer.CreateFeatureBrush(mask, context);
+            if (brush != null)
+            {
+                control.OpacityMask = brush;
+            }
         }
 
         return control;

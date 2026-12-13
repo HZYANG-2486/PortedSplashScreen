@@ -209,7 +209,7 @@ public static class CustomSplashStyleSerializer
 
         foreach (var feature in element.Features)
         {
-            var featureError = ValidateFeature(feature);
+            var featureError = ValidateFeature(feature, images);
             if (featureError != null)
             {
                 return featureError;
@@ -219,7 +219,7 @@ public static class CustomSplashStyleSerializer
         return null;
     }
 
-    private static string? ValidateFeature(ElementFeature feature)
+    private static string? ValidateFeature(ElementFeature feature, IReadOnlyCollection<string> images)
     {
         if (feature == null)
         {
@@ -274,6 +274,29 @@ public static class CustomSplashStyleSerializer
                     !IsInRange(feature.Thickness, 0, 50))
                 {
                     return "描边特性的颜色或宽度超出范围。";
+                }
+
+                break;
+
+            case CustomSplashFeatureKinds.Mask:
+                var maskMode = CustomSplashStyleValues.NormalizeFeatureMask(feature.Mode);
+                if (!IsInRange(feature.Angle, -360, 360))
+                {
+                    return "蒙版特性的角度必须在 -360~360 之间。";
+                }
+
+                if (maskMode == "Image")
+                {
+                    if (!string.IsNullOrWhiteSpace(feature.ImageKey) &&
+                        !images.Contains(feature.ImageKey, StringComparer.Ordinal))
+                    {
+                        return $"蒙版特性引用了不存在的图片：{feature.ImageKey}。";
+                    }
+                }
+                else if (!CustomSplashStyleValues.IsValidColor(feature.Color) ||
+                         !CustomSplashStyleValues.IsValidColor(feature.EndColor))
+                {
+                    return "蒙版特性的起始色或结束色无效。";
                 }
 
                 break;
