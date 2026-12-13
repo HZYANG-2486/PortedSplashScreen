@@ -1,8 +1,27 @@
 # 自定义启动画面：组件与特性架构及迁移方案
 
-> 状态：方案设计（尚未改代码）  
+> 状态：Phase 0 / 1 / 2 已在 `feature/custom-style-components` 分支落地；Phase 3 / 4 待后续  
 > 参考项目：[OhMyLockScreen](https://github.com/HelloWRC/OhMyLockScreen)  
 > 目标读者：维护 PortedSplashScreen 自定义样式设计器与渲染器的人
+
+## 0. 当前落地进度
+
+已完成：
+
+- 新增 `ElementFeature`、`CustomSplashFeatureKinds`。
+- 新增组件注册表 `CustomSplashComponentRegistry`，新增元素与显示名不再依赖 `switch`。
+- 新增特性注册表 `CustomSplashFeatureRegistry`，统一圆角、描边、阴影、透明度、旋转的读取。
+- 新增 `CustomSplashStyleMigration`，v1 样式自动派生特性，v2 同时保留扁平字段。
+- 样式版本升至 2，读写兼容 v1；未知特性字段保留。
+- 渲染器增加特性管线：圆角裁剪、描边、阴影、透明度、旋转可应用到所有组件。
+- 设计器右侧增加“通用特性”区域，圆角/描边/阴影对所有控件可用；旋转与不透明度同步写入特性。
+
+待后续：
+
+- 组件私有属性完全描述符化（目前仍保留少量 `switch`）。
+- 蒙版作为通用特性叠加到任意元素。
+- Avalonia headless 渲染测试。
+- 组件/特性描述符是否开放给插件。
 
 ## 1. 背景与目标
 

@@ -67,10 +67,7 @@ public class CustomSplashStyleSerializerTests
     [Fact]
     public void TryDeserialize_RejectsUnknownSchemaVersion()
     {
-        var json = CustomSplashStyleSerializer.Serialize(new CustomSplashStyle
-        {
-            Id = "x", Name = "x", SchemaVersion = 99
-        });
+        const string json = """{"schemaVersion":99}""";
 
         Assert.False(CustomSplashStyleSerializer.TryDeserialize(json, out _, out var error));
         Assert.Contains("版本", error);

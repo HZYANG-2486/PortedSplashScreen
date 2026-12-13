@@ -17,6 +17,9 @@ public static class CustomSplashStyleSerializer
     /// <summary>单个样式允许的最大图片数量。</summary>
     public const int MaxImages = 50;
 
+    /// <summary>单个元素允许的最大特性数量。</summary>
+    public const int MaxFeatures = 24;
+
     private static readonly string[] AllowedKinds =
     [
         CustomSplashElement.KindText,
@@ -33,8 +36,12 @@ public static class CustomSplashStyleSerializer
         PropertyNameCaseInsensitive = true
     };
 
-    public static string Serialize(CustomSplashStyle style) =>
-        JsonSerializer.Serialize(style, Options);
+    public static string Serialize(CustomSplashStyle style)
+    {
+        // 写文件前把扁平字段与特性同步，并补上旧元素缺失的特性
+        CustomSplashStyleMigration.Upgrade(style);
+        return JsonSerializer.Serialize(style, Options);
+    }
 
     /// <summary>
     /// 解析并校验样式文件。
@@ -73,6 +80,20 @@ public static class CustomSplashStyleSerializer
             return false;
         }
 
+        if (parsed.SchemaVersion <= 0)
+        {
+            parsed.SchemaVersion = 1;
+        }
+
+        if (parsed.SchemaVersion > CustomSplashStyle.CurrentSchemaVersion)
+        {
+            error = $"不支持的样式版本：{parsed.SchemaVersion}。";
+            return false;
+        }
+
+        // v1 没有 features：从扁平字段派生；v2 也做一次归一化，保证两套字段一致
+        CustomSplashStyleMigration.Upgrade(parsed);
+
         error = Validate(parsed);
         if (error != null)
         {
@@ -88,7 +109,8 @@ public static class CustomSplashStyleSerializer
     /// </summary>
     public static string? Validate(CustomSplashStyle style)
     {
-        if (style.SchemaVersion != CustomSplashStyle.CurrentSchemaVersion)
+        if (style.SchemaVersion < 1 ||
+            style.SchemaVersion > CustomSplashStyle.CurrentSchemaVersion)
         {
             return $"不支持的样式版本：{style.SchemaVersion}。";
         }
@@ -113,9 +135,15 @@ public static class CustomSplashStyleSerializer
             return "画布圆角必须在 0~1000 之间。";
         }
 
-        if (style.Images.Count > MaxImages || style.Images.Any(string.IsNullOrWhiteSpace))
+        if (style.Images == null || style.Images.Count > MaxImages ||
+            style.Images.Any(string.IsNullOrWhiteSpace))
         {
             return "图片列表不能超过 50 项且不能包含空路径。";
+        }
+
+        if (style.Elements == null)
+        {
+            return "元素列表不能为空。";
         }
 
         if (style.Elements.Count > MaxElements)
@@ -125,6 +153,11 @@ public static class CustomSplashStyleSerializer
 
         foreach (var element in style.Elements)
         {
+            if (element == null)
+            {
+                return "元素不能为空。";
+            }
+
             var elementError = ValidateElement(element, style.Images);
             if (elementError != null)
             {
@@ -164,6 +197,89 @@ public static class CustomSplashStyleSerializer
             return $"图片元素引用了不存在的图片：{element.ImageKey}。";
         }
 
+        if (element.Features == null)
+        {
+            return "元素的特性列表不能为空。";
+        }
+
+        if (element.Features.Count > MaxFeatures)
+        {
+            return $"单个元素的特性数量不能超过 {MaxFeatures} 个。";
+        }
+
+        foreach (var feature in element.Features)
+        {
+            var featureError = ValidateFeature(feature);
+            if (featureError != null)
+            {
+                return featureError;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? ValidateFeature(ElementFeature feature)
+    {
+        if (feature == null)
+        {
+            return "特性不能为空。";
+        }
+
+        var kind = CustomSplashFeatureRegistry.NormalizeKind(feature.Kind);
+        if (string.IsNullOrEmpty(kind))
+        {
+            return "特性类型不能为空。";
+        }
+
+        switch (kind)
+        {
+            case CustomSplashFeatureKinds.Corner:
+                if (!IsInRange(feature.Radius, 0, 1000))
+                {
+                    return "圆角特性半径必须在 0~1000 之间。";
+                }
+
+                break;
+
+            case CustomSplashFeatureKinds.Opacity:
+                if (!IsInRange(feature.Value, 0, 1))
+                {
+                    return "不透明度特性必须在 0~1 之间。";
+                }
+
+                break;
+
+            case CustomSplashFeatureKinds.Rotate:
+                if (!IsInRange(feature.Angle, -180, 180))
+                {
+                    return "旋转特性角度必须在 -180~180 之间。";
+                }
+
+                break;
+
+            case CustomSplashFeatureKinds.Shadow:
+                if (!CustomSplashStyleValues.IsValidColor(feature.Color) ||
+                    !IsInRange(feature.Blur, 0, 200) ||
+                    !IsInRange(feature.OffsetX, -200, 200) ||
+                    !IsInRange(feature.OffsetY, -200, 200))
+                {
+                    return "阴影特性的颜色、模糊或偏移超出范围。";
+                }
+
+                break;
+
+            case CustomSplashFeatureKinds.Outline:
+                if (!CustomSplashStyleValues.IsValidColor(feature.Color) ||
+                    !IsInRange(feature.Thickness, 0, 50))
+                {
+                    return "描边特性的颜色或宽度超出范围。";
+                }
+
+                break;
+        }
+
+        // 未知特性保留但不校验，便于新版本样式在旧版本中继续编辑
         return null;
     }
 

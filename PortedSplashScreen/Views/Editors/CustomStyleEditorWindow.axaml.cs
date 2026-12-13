@@ -631,65 +631,25 @@ public partial class CustomStyleEditorWindow : Window
     private void AddElement(string kind, double x, double y)
     {
         PushUndo();
-        var element = new CustomSplashElement
-        {
-            Kind = kind,
-            X = Math.Max(0, Math.Round(x)),
-            Y = Math.Max(0, Math.Round(y)),
-            Layer = _style.Elements.Count == 0 ? 0 : _style.Elements.Max(e => e.Layer) + 1
-        };
+        var element = CustomSplashComponentRegistry.Create(
+            kind,
+            Math.Max(0, Math.Round(x)),
+            Math.Max(0, Math.Round(y)),
+            _style.Elements.Count == 0 ? 0 : _style.Elements.Max(e => e.Layer) + 1);
 
-        switch (kind)
+        if (element.Kind.Equals(CustomSplashElement.KindImage, StringComparison.OrdinalIgnoreCase))
         {
-            case CustomSplashElement.KindImage:
-                element.Width = 240;
-                element.Height = 160;
-                element.ImageKey = _style.Images.FirstOrDefault() ?? "";
-                break;
-            case CustomSplashElement.KindShape:
-                element.Width = 160;
-                element.Height = 120;
-                element.Shape = "Rect";
-                element.Foreground = "#FF4CC2FF";
-                break;
-            case CustomSplashElement.KindProgress:
-                element.Width = 320;
-                element.Height = 10;
-                element.CornerRadius = 5;
-                element.Foreground = "#FF4CC2FF";
-                element.TrackColor = "#33FFFFFF";
-                break;
-            case CustomSplashElement.KindMask:
-                element.Width = 320;
-                element.Height = 320;
-                element.MaskShape = "Linear";
-                element.MaskAngle = 0;
-                element.Foreground = "#CC000000";
-                element.MaskEndColor = "#00000000";
-                break;
-            default:
-                element.Width = 240;
-                element.Height = 44;
-                element.Text = "新文字";
-                element.FontSize = 24;
-                element.Foreground = "#FFFFFFFF";
-                break;
+            element.ImageKey = _style.Images.FirstOrDefault() ?? "";
         }
 
         _style.Elements.Add(element);
         BuildCanvas();
         SelectElement(element);
-        StatusText.Text = $"已添加{KindName(kind)}，可直接在画布上拖动。";
+        StatusText.Text = $"已添加{CustomSplashComponentRegistry.GetDisplayName(kind)}，可直接在画布上拖动。";
     }
 
-    private static string KindName(string kind) => kind switch
-    {
-        CustomSplashElement.KindImage => "图片",
-        CustomSplashElement.KindShape => "图形",
-        CustomSplashElement.KindProgress => "进度条",
-        CustomSplashElement.KindMask => "蒙版",
-        _ => "文字"
-    };
+    private static string KindName(string kind) =>
+        CustomSplashComponentRegistry.GetDisplayName(kind);
 
     private void BuildElementSettings()
     {
@@ -726,11 +686,31 @@ public partial class CustomStyleEditorWindow : Window
         AddNumberRow("高", element.Height,
             value => { if (_selected is { } el) el.Height = Math.Max(1, Math.Round(value)); RefreshSelectedGeometry(); },
             box => _heightBox = box);
-        AddNumberRow("旋转", element.Rotation,
-            value => { if (_selected is { } el) el.Rotation = value; RefreshSelectedContent(); },
+        AddNumberRow("旋转", CustomSplashFeatureRegistry.GetRotation(element),
+            value =>
+            {
+                if (_selected is { } el)
+                {
+                    el.Rotation = Math.Clamp(value, -180, 180);
+                    SetCommonFeature(el, CustomSplashFeatureKinds.Rotate,
+                        feature => feature.Angle = el.Rotation, el.Rotation);
+                }
+
+                RefreshSelectedContent();
+            },
             box => _rotationBox = box);
-        AddNumberRow("不透明度", element.Opacity,
-            value => { if (_selected is { } el) el.Opacity = Math.Clamp(value, 0, 1); RefreshSelectedContent(); });
+        AddNumberRow("不透明度", CustomSplashFeatureRegistry.GetOpacity(element),
+            value =>
+            {
+                if (_selected is { } el)
+                {
+                    el.Opacity = Math.Clamp(value, 0, 1);
+                    SetCommonFeature(el, CustomSplashFeatureKinds.Opacity,
+                        feature => feature.Value = el.Opacity, el.Opacity - 1);
+                }
+
+                RefreshSelectedContent();
+            });
         AddNumberRow("层级", element.Layer,
             value => { if (_selected is { } el) el.Layer = (int)value; RefreshSelectedContent(); });
 
@@ -772,11 +752,6 @@ public partial class CustomStyleEditorWindow : Window
                     element.Foreground = value;
                     RefreshSelectedContent();
                 });
-                AddNumberRow("圆角", element.CornerRadius, value =>
-                {
-                    element.CornerRadius = Math.Max(0, value);
-                    RefreshSelectedContent();
-                });
                 break;
 
             case CustomSplashElement.KindProgress:
@@ -788,11 +763,6 @@ public partial class CustomStyleEditorWindow : Window
                 AddColorRow("轨道色", element.TrackColor, value =>
                 {
                     element.TrackColor = value;
-                    RefreshSelectedContent();
-                });
-                AddNumberRow("圆角", element.CornerRadius, value =>
-                {
-                    element.CornerRadius = Math.Max(0, value);
                     RefreshSelectedContent();
                 });
                 break;
@@ -825,13 +795,10 @@ public partial class CustomStyleEditorWindow : Window
                     element.MaskInvert = value;
                     RefreshSelectedContent();
                 });
-                AddNumberRow("圆角", element.CornerRadius, value =>
-                {
-                    element.CornerRadius = Math.Max(0, value);
-                    RefreshSelectedContent();
-                });
                 break;
         }
+
+        AddCommonFeatureSection(element);
 
         var layerPanel = new StackPanel { Spacing = 6 };
         layerPanel.Children.Add(new TextBlock
@@ -863,6 +830,139 @@ public partial class CustomStyleEditorWindow : Window
             StatusText.Text = "已删除元素。";
         };
         ElementSettingsHost.Children.Add(deleteButton);
+    }
+
+    private void AddCommonFeatureSection(CustomSplashElement element)
+    {
+        ElementSettingsHost.Children.Add(new TextBlock
+        {
+            Text = "通用特性",
+            FontWeight = FontWeight.SemiBold,
+            Margin = new Thickness(0, 12, 0, 0)
+        });
+        ElementSettingsHost.Children.Add(new TextBlock
+        {
+            Text = "圆角、描边与阴影可以应用到任意控件。",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        AddNumberRow("圆角", CustomSplashFeatureRegistry.GetCornerRadius(element), value =>
+        {
+            if (_selected is not { } selected)
+            {
+                return;
+            }
+
+            var radius = Math.Clamp(value, 0, 1000);
+            selected.CornerRadius = radius;
+            SetCommonFeature(selected, CustomSplashFeatureKinds.Corner,
+                feature => feature.Radius = radius, radius);
+            RefreshSelectedContent();
+        });
+
+        AddFeatureSwitchRow(element, CustomSplashFeatureKinds.Shadow, "阴影",
+            feature =>
+            {
+                feature.Color = "#80000000";
+                feature.Blur = 12;
+                feature.OffsetX = 0;
+                feature.OffsetY = 4;
+            },
+            feature =>
+            {
+                AddColorRow("阴影色", feature.Color, value =>
+                {
+                    feature.Color = value;
+                    RefreshSelectedContent();
+                });
+                AddNumberRow("模糊", feature.Blur, value =>
+                {
+                    feature.Blur = Math.Max(0, value);
+                    RefreshSelectedContent();
+                });
+                AddNumberRow("X 偏移", feature.OffsetX, value =>
+                {
+                    feature.OffsetX = value;
+                    RefreshSelectedContent();
+                });
+                AddNumberRow("Y 偏移", feature.OffsetY, value =>
+                {
+                    feature.OffsetY = value;
+                    RefreshSelectedContent();
+                });
+            });
+
+        AddFeatureSwitchRow(element, CustomSplashFeatureKinds.Outline, "描边",
+            feature =>
+            {
+                feature.Color = "#FFFFFFFF";
+                feature.Thickness = 2;
+            },
+            feature =>
+            {
+                AddColorRow("描边色", feature.Color, value =>
+                {
+                    feature.Color = value;
+                    RefreshSelectedContent();
+                });
+                AddNumberRow("描边宽", feature.Thickness, value =>
+                {
+                    feature.Thickness = Math.Max(0, value);
+                    RefreshSelectedContent();
+                });
+            });
+    }
+
+    private void AddFeatureSwitchRow(CustomSplashElement element, string kind, string label,
+        Action<ElementFeature> applyDefaults, Action<ElementFeature> buildDetails)
+    {
+        var feature = CustomSplashFeatureRegistry.Find(element, kind);
+        var toggle = new ToggleSwitch
+        {
+            IsChecked = feature != null,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        toggle.IsCheckedChanged += (_, _) =>
+        {
+            if (_syncing)
+            {
+                return;
+            }
+
+            PushUndo();
+            if (toggle.IsChecked == true)
+            {
+                applyDefaults(CustomSplashFeatureRegistry.Ensure(element, kind));
+            }
+            else
+            {
+                CustomSplashFeatureRegistry.Remove(element, kind);
+            }
+
+            BuildElementSettings();
+            RefreshSelectedContent();
+        };
+
+        AddRow(label, toggle);
+        if (feature != null)
+        {
+            buildDetails(feature);
+        }
+    }
+
+    /// <summary>同步通用特性；值为默认值时移除特性，避免样式文件出现无意义的条目。</summary>
+    private static void SetCommonFeature(CustomSplashElement element, string kind,
+        Action<ElementFeature> apply, double presenceValue)
+    {
+        if (Math.Abs(presenceValue) < 0.0001)
+        {
+            CustomSplashFeatureRegistry.Remove(element, kind);
+            return;
+        }
+
+        apply(CustomSplashFeatureRegistry.Ensure(element, kind));
     }
 
     private Button CreateLayerButton(string text, Action action)

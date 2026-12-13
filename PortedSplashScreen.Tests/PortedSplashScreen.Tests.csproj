@@ -29,10 +29,14 @@
     <Compile Include="..\PortedSplashScreen\Services\CustomSplashStyleSerializer.cs" Link="CustomSplashStyleSerializer.cs" />
     <Compile Include="..\PortedSplashScreen\Services\CustomSplashStyleValues.cs" Link="CustomSplashStyleValues.cs" />
     <Compile Include="..\PortedSplashScreen\Services\CustomSplashStyleStore.cs" Link="CustomSplashStyleStore.cs" />
+    <Compile Include="..\PortedSplashScreen\Services\CustomSplashFeatureRegistry.cs" Link="CustomSplashFeatureRegistry.cs" />
+    <Compile Include="..\PortedSplashScreen\Services\CustomSplashComponentRegistry.cs" Link="CustomSplashComponentRegistry.cs" />
+    <Compile Include="..\PortedSplashScreen\Services\CustomSplashStyleMigration.cs" Link="CustomSplashStyleMigration.cs" />
     <Compile Include="..\PortedSplashScreen\Services\StyleEditHistory.cs" Link="StyleEditHistory.cs" />
     <Compile Include="..\PortedSplashScreen\Services\StyleMedia.cs" Link="StyleMedia.cs" />
     <Compile Include="..\PortedSplashScreen\Services\CustomSplashTextFormatter.cs" Link="CustomSplashTextFormatter.cs" />
     <Compile Include="..\PortedSplashScreen\Models\CustomSplashStyle.cs" Link="CustomSplashStyle.cs" />
+    <Compile Include="..\PortedSplashScreen\Models\ElementFeature.cs" Link="ElementFeature.cs" />
   </ItemGroup>
 
   <ItemGroup>

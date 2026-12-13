@@ -134,7 +134,7 @@ public static class CustomSplashStyleRenderer
         ArgumentNullException.ThrowIfNull(element);
         context ??= new CustomSplashRenderContext();
 
-        var control = element.Kind switch
+        var baseControl = element.Kind switch
         {
             CustomSplashElement.KindImage => CreateImage(element, context),
             CustomSplashElement.KindShape => CreateShape(element),
@@ -143,14 +143,17 @@ public static class CustomSplashStyleRenderer
             _ => CreateText(element, context)
         };
 
+        var control = CustomSplashFeatureRenderer.Apply(baseControl, element);
         control.Width = Math.Max(0, element.Width);
         control.Height = Math.Max(0, element.Height);
-        control.Opacity = Math.Clamp(double.IsNaN(element.Opacity) ? 1 : element.Opacity, 0, 1);
+        var opacity = CustomSplashFeatureRegistry.GetOpacity(element);
+        control.Opacity = Math.Clamp(double.IsNaN(opacity) ? 1 : opacity, 0, 1);
         control.IsHitTestVisible = false;
 
-        if (Math.Abs(element.Rotation) > 0.01)
+        var rotation = CustomSplashFeatureRegistry.GetRotation(element);
+        if (Math.Abs(rotation) > 0.01)
         {
-            control.RenderTransform = new RotateTransform(element.Rotation);
+            control.RenderTransform = new RotateTransform(rotation);
             control.RenderTransformOrigin = new RelativePoint(0.5, 0.5, RelativeUnit.Relative);
         }
 
@@ -246,7 +249,7 @@ public static class CustomSplashStyleRenderer
             return new Ellipse { Fill = brush };
         }
 
-        var radius = Math.Max(0, element.CornerRadius);
+        var radius = Math.Max(0, CustomSplashFeatureRegistry.GetCornerRadius(element));
         return new Rectangle
         {
             Fill = brush,
@@ -261,13 +264,14 @@ public static class CustomSplashStyleRenderer
             Math.Max(0, element.Width),
             CustomSplashStyleValues.NormalizeProgress(context.Progress));
 
+        var radius = Math.Max(0, CustomSplashFeatureRegistry.GetCornerRadius(element));
         var fill = new Border
         {
             Width = fillWidth,
             Height = Math.Max(0, element.Height),
             HorizontalAlignment = HorizontalAlignment.Left,
             Background = ParseBrush(element.Foreground, Brushes.DodgerBlue),
-            CornerRadius = new CornerRadius(Math.Max(0, element.CornerRadius))
+            CornerRadius = new CornerRadius(radius)
         };
 
         context.ProgressBindings?.Add(new ProgressBinding { Element = element, Fill = fill });
@@ -275,7 +279,7 @@ public static class CustomSplashStyleRenderer
         return new Border
         {
             Background = ParseBrush(element.TrackColor, Brushes.LightGray),
-            CornerRadius = new CornerRadius(Math.Max(0, element.CornerRadius)),
+            CornerRadius = new CornerRadius(radius),
             ClipToBounds = true,
             Child = fill
         };
@@ -332,7 +336,7 @@ public static class CustomSplashStyleRenderer
             };
         }
 
-        var radius = Math.Max(0, element.CornerRadius);
+        var radius = Math.Max(0, CustomSplashFeatureRegistry.GetCornerRadius(element));
         var rectangle = new Rectangle
         {
             Fill = brush,

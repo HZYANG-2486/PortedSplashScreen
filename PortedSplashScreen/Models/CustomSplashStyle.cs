@@ -6,7 +6,7 @@ namespace PortedSplashScreen.Models;
 public sealed class CustomSplashStyle
 {
     /// <summary>当前样式文件格式版本。</summary>
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     /// <summary>样式文件格式版本，用于后续兼容处理。</summary>
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
@@ -123,4 +123,10 @@ public sealed class CustomSplashElement
 
     /// <summary>使用图片作为蒙版时，是否反转黑白区域。</summary>
     public bool MaskInvert { get; set; }
+
+    /// <summary>
+    /// 应用到该元素上的通用特性，例如圆角、阴影、描边、透明度与旋转。
+    /// 旧样式没有该字段时，由 <c>CustomSplashStyleMigration</c> 从扁平字段派生。
+    /// </summary>
+    public List<ElementFeature> Features { get; set; } = [];
 }
