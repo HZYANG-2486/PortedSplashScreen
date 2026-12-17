@@ -281,7 +281,7 @@
 
             <!-- 静默重启时跳过启动画面 -->
             <controls:SettingsExpander Header="静默重启时跳过启动画面"
-                                       Description="ClassIsland 因异常崩溃恢复、内存看门狗等原因静默重启时，不再显示启动画面，避免打扰。手动启动与正常重启不受影响。修改后需重启应用生效。"
+                                       Description="ClassIsland 因异常崩溃恢复、内存看门狗等原因静默重启时，不再显示启动画面，避免打扰。除了 -q/--quiet 参数外，也会根据上次是否正常退出自动判断。手动启动与正常重启不受影响。修改后需重启应用生效。"
                                        IconSource="{ci:FluentIconSource &#xE7E8;}">
                 <controls:SettingsExpander.Footer>
                     <ToggleSwitch IsChecked="{Binding Plugin.Settings.SkipSplashOnQuietRestart}" />

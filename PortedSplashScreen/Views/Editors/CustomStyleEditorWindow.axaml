@@ -6,7 +6,7 @@
         mc:Ignorable="d"
         x:Class="PortedSplashScreen.Views.Editors.CustomStyleEditorWindow"
         Title="自定义启动画面设计器"
-        Width="1360" Height="860" MinWidth="1080" MinHeight="680"
+        Width="1400" Height="880" MinWidth="1120" MinHeight="700"
         WindowStartupLocation="CenterOwner">
     <Grid RowDefinitions="Auto,*">
         <!-- 顶部工具栏。背景与文字都沿用主题，避免在深色主题下出现白底白字 -->
@@ -32,13 +32,106 @@
             </Grid>
         </Border>
 
-        <Grid Grid.Row="1" ColumnDefinitions="300,*,320">
-            <!-- 左栏：画布设置、添加元素与元素列表 -->
+        <Grid Grid.Row="1" ColumnDefinitions="300,*,340">
+            <!-- 左栏：组件库与画布设置 -->
             <Border Grid.Column="0" Background="#12808080" BorderBrush="#33808080"
                     BorderThickness="0,0,1,0">
                 <ScrollViewer VerticalScrollBarVisibility="Visible"
                               HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="12" Spacing="14">
+                        <TextBlock Text="组件" FontWeight="SemiBold" />
+                        <Border Background="#0F808080" CornerRadius="6" Padding="10">
+                            <StackPanel Spacing="6">
+                                <TextBlock Text="拖动到画布上的任意位置，或直接点击添加到画布中央。"
+                                           FontSize="11" Foreground="#FF9A9A9A" TextWrapping="Wrap" />
+                                <Button Tag="text" HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch" Padding="8,6"
+                                        PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick"
+                                        ToolTip.Tip="标题、状态文本、版本号等">
+                                    <Grid ColumnDefinitions="24,*">
+                                        <Border Width="22" Height="22" CornerRadius="4"
+                                                Background="#22808080" VerticalAlignment="Center">
+                                            <TextBlock Text="T" FontSize="12" FontWeight="SemiBold"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0" Spacing="1">
+                                            <TextBlock Text="文字" FontSize="12" />
+                                            <TextBlock Text="标题、状态、版本号" FontSize="10"
+                                                       Foreground="#FF9A9A9A" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                                <Button Tag="image" HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch" Padding="8,6"
+                                        PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick"
+                                        ToolTip.Tip="图片、GIF、动态 WebP 或视频">
+                                    <Grid ColumnDefinitions="24,*">
+                                        <Border Width="22" Height="22" CornerRadius="4"
+                                                Background="#22808080" VerticalAlignment="Center">
+                                            <TextBlock Text="▣" FontSize="12"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0" Spacing="1">
+                                            <TextBlock Text="图片" FontSize="12" />
+                                            <TextBlock Text="图片、GIF、动态 WebP、视频" FontSize="10"
+                                                       Foreground="#FF9A9A9A" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                                <Button Tag="shape" HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch" Padding="8,6"
+                                        PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick"
+                                        ToolTip.Tip="矩形、椭圆等基础图形">
+                                    <Grid ColumnDefinitions="24,*">
+                                        <Border Width="22" Height="22" CornerRadius="4"
+                                                Background="#22808080" VerticalAlignment="Center">
+                                            <TextBlock Text="◆" FontSize="12"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0" Spacing="1">
+                                            <TextBlock Text="图形" FontSize="12" />
+                                            <TextBlock Text="矩形、椭圆" FontSize="10"
+                                                       Foreground="#FF9A9A9A" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                                <Button Tag="progress" HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch" Padding="8,6"
+                                        PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick"
+                                        ToolTip.Tip="随启动进度自动变化的进度条">
+                                    <Grid ColumnDefinitions="24,*">
+                                        <Border Width="22" Height="22" CornerRadius="4"
+                                                Background="#22808080" VerticalAlignment="Center">
+                                            <TextBlock Text="▬" FontSize="12"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0" Spacing="1">
+                                            <TextBlock Text="进度条" FontSize="12" />
+                                            <TextBlock Text="自动跟随启动进度" FontSize="10"
+                                                       Foreground="#FF9A9A9A" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                                <Button Tag="mask" HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Stretch" Padding="8,6"
+                                        PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick"
+                                        ToolTip.Tip="叠加在下方内容上的渐变或图片蒙版">
+                                    <Grid ColumnDefinitions="24,*">
+                                        <Border Width="22" Height="22" CornerRadius="4"
+                                                Background="#22808080" VerticalAlignment="Center">
+                                            <TextBlock Text="◐" FontSize="12"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="8,0,0,0" Spacing="1">
+                                            <TextBlock Text="蒙版" FontSize="12" />
+                                            <TextBlock Text="渐变或图片遮罩" FontSize="10"
+                                                       Foreground="#FF9A9A9A" />
+                                        </StackPanel>
+                                    </Grid>
+                                </Button>
+                            </StackPanel>
+                        </Border>
+
                         <TextBlock Text="画布" FontWeight="SemiBold" />
                         <Border Background="#0F808080" CornerRadius="6" Padding="10">
                             <StackPanel Spacing="8">
@@ -78,45 +171,6 @@
                                 </Grid>
                             </StackPanel>
                         </Border>
-
-                        <TextBlock Text="添加元素" FontWeight="SemiBold" />
-                        <Border Background="#0F808080" CornerRadius="6" Padding="10">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="拖拽到画布上的任意位置，或直接点击添加到画布中央。"
-                                           FontSize="11" Foreground="#FF9A9A9A" TextWrapping="Wrap" />
-                                <UniformGrid Columns="5">
-                                    <Button Content="文字" Tag="text" Margin="0,0,2,0" FontSize="12"
-                                            HorizontalAlignment="Stretch"
-                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                                    <Button Content="图片" Tag="image" Margin="2,0,2,0" FontSize="12"
-                                            HorizontalAlignment="Stretch"
-                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                                    <Button Content="图形" Tag="shape" Margin="2,0,2,0" FontSize="12"
-                                            HorizontalAlignment="Stretch"
-                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                                    <Button Content="进度条" Tag="progress" Margin="2,0,2,0" FontSize="12"
-                                            HorizontalAlignment="Stretch"
-                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                                    <Button Content="蒙版" Tag="mask" Margin="2,0,0,0" FontSize="12"
-                                            HorizontalAlignment="Stretch"
-                                            PointerPressed="OnPalettePointerPressed" Click="OnAddElementClick" />
-                                </UniformGrid>
-                            </StackPanel>
-                        </Border>
-
-                        <TextBlock Text="元素列表（按层级从高到低）" FontWeight="SemiBold" />
-                        <Border Background="#0F808080" CornerRadius="6" Padding="6">
-                            <ListBox x:Name="ElementListBox" MaxHeight="260"
-                                     Background="Transparent"
-                                     SelectionChanged="OnElementListSelectionChanged">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <TextBlock Text="{Binding DisplayName}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
-                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </Border>
@@ -134,7 +188,7 @@
                             <ComboBoxItem Content="150%" />
                             <ComboBoxItem Content="200%" />
                         </ComboBox>
-                        <TextBlock Text="画布超出窗口时可滚动查看；拖动元素时会吸附到 8px 网格与画布中线。"
+                        <TextBlock Text="拖动元素时会吸附到 8px 网格与画布中线；画布超出窗口时可滚动查看。"
                                    FontSize="11" Foreground="#FF9A9A9A" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>
@@ -153,16 +207,59 @@
                 </ScrollViewer>
             </Grid>
 
-            <!-- 右栏：选中元素的属性，独立滚动，避免挤在左栏下方 -->
+            <!-- 右栏：图层与选中元素属性 -->
             <Border Grid.Column="2" Background="#12808080" BorderBrush="#33808080"
                     BorderThickness="1,0,0,0">
-                <ScrollViewer VerticalScrollBarVisibility="Visible"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <StackPanel Margin="12" Spacing="10">
-                        <TextBlock Text="选中元素属性" FontWeight="SemiBold" />
-                        <StackPanel x:Name="ElementSettingsHost" Spacing="8" />
+                <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="12,12,12,0">
+                    <TextBlock Text="图层" FontWeight="SemiBold" />
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="0,6,0,6">
+                        <Button Content="置顶" FontSize="11" Padding="7,3" Click="OnLayerTopClick"
+                                ToolTip.Tip="移到最上层" />
+                        <Button Content="上移" FontSize="11" Padding="7,3" Click="OnLayerUpClick"
+                                ToolTip.Tip="向上一层" />
+                        <Button Content="下移" FontSize="11" Padding="7,3" Click="OnLayerDownClick"
+                                ToolTip.Tip="向下一层" />
+                        <Button Content="置底" FontSize="11" Padding="7,3" Click="OnLayerBottomClick"
+                                ToolTip.Tip="移到最下层" />
                     </StackPanel>
-                </ScrollViewer>
+                    <Border Grid.Row="2" Background="#0F808080" CornerRadius="6" Padding="4">
+                        <ListBox x:Name="ElementListBox" MaxHeight="230" Background="Transparent"
+                                 SelectionChanged="OnElementListSelectionChanged">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid ColumnDefinitions="24,*,Auto" Margin="0,2">
+                                        <Border Width="22" Height="22" CornerRadius="4"
+                                                Background="#22808080" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding KindGlyph}" FontSize="11"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                        <StackPanel Grid.Column="1" Margin="8,0,4,0" Spacing="0"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DisplayName}" FontSize="12"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding KindLabel}" FontSize="10"
+                                                       Foreground="#FF9A9A9A"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="2" Text="{Binding LayerLabel}" FontSize="10"
+                                                   Foreground="#FF9A9A9A" VerticalAlignment="Center" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+
+                    <Border Grid.Row="3" BorderBrush="#33808080" BorderThickness="0,1,0,0"
+                            Margin="0,8,0,0" Padding="0,8,0,0">
+                        <ScrollViewer VerticalScrollBarVisibility="Visible"
+                                      HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="选中元素属性" FontWeight="SemiBold" />
+                                <StackPanel x:Name="ElementSettingsHost" Spacing="8" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
             </Border>
         </Grid>
     </Grid>

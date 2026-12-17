@@ -50,8 +50,13 @@ public partial class CustomStyleEditorWindow : Window
     private bool _dirty;
     private bool _closeConfirmed;
 
-    /// <summary>左侧元素列表中的一项。</summary>
-    private sealed record ElementListItem(CustomSplashElement Element, string DisplayName);
+    /// <summary>右侧图层列表中的一项。</summary>
+    private sealed record ElementListItem(
+        CustomSplashElement Element,
+        string DisplayName,
+        string KindLabel,
+        string KindGlyph,
+        string LayerLabel);
 
     public CustomStyleEditorWindow(CustomSplashStyle style, string fileName)
     {
@@ -506,12 +511,12 @@ public partial class CustomStyleEditorWindow : Window
         SyncElementListSelection();
     }
 
-    /// <summary>按层级从高到低刷新左侧元素列表，便于在元素重叠时快速选中。</summary>
+    /// <summary>按层级从高到低刷新图层列表，便于在元素重叠时快速选中。</summary>
     private void RefreshElementList()
     {
         var items = _style.Elements
             .OrderByDescending(e => e.Layer)
-            .Select(e => new ElementListItem(e, DescribeElement(e)))
+            .Select(CreateListItem)
             .ToList();
 
         _syncingElementList = true;
@@ -542,27 +547,47 @@ public partial class CustomStyleEditorWindow : Window
         SelectElement(item.Element);
     }
 
-    private static string DescribeElement(CustomSplashElement element)
+    private static ElementListItem CreateListItem(CustomSplashElement element)
     {
-        var name = KindName(element.Kind);
-        var detail = element.Kind switch
+        var kind = KindName(element.Kind);
+        var title = element.Kind switch
         {
-            CustomSplashElement.KindText => (element.Text ?? "").Replace("\r", " ").Replace("\n", " ").Trim(),
-            CustomSplashElement.KindImage => Path.GetFileName(element.ImageKey ?? ""),
-            CustomSplashElement.KindShape => CustomSplashStyleValues.NormalizeShape(element.Shape),
+            CustomSplashElement.KindText => TrimDetail(element.Text) ?? "空文字",
+            CustomSplashElement.KindImage => Path.GetFileName(element.ImageKey ?? "") is { Length: > 0 } name
+                ? name
+                : "未选择图片",
+            CustomSplashElement.KindShape => CustomSplashStyleValues.NormalizeShape(element.Shape) == "Ellipse"
+                ? "椭圆"
+                : "矩形",
+            CustomSplashElement.KindProgress => "启动进度条",
             CustomSplashElement.KindMask => CustomSplashStyleValues.NormalizeMask(element.MaskShape) == "Radial"
-                ? "径向渐变"
-                : "线性渐变",
-            _ => ""
+                ? "径向蒙版"
+                : "线性蒙版",
+            _ => kind
         };
-        detail ??= "";
 
-        if (detail.Length > 18)
+        var glyph = element.Kind switch
         {
-            detail = detail[..18] + "…";
+            CustomSplashElement.KindText => "T",
+            CustomSplashElement.KindImage => "▣",
+            CustomSplashElement.KindShape => "◆",
+            CustomSplashElement.KindProgress => "▬",
+            CustomSplashElement.KindMask => "◐",
+            _ => "?"
+        };
+
+        return new ElementListItem(element, title, kind, glyph, $"L{element.Layer}");
+    }
+
+    private static string? TrimDetail(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
         }
 
-        return string.IsNullOrWhiteSpace(detail) ? name : $"{name} · {detail}";
+        var text = value.Replace("\r", " ").Replace("\n", " ").Trim();
+        return text.Length > 20 ? text[..20] + "…" : text;
     }
 
     private void ApplyZoom()
@@ -1190,6 +1215,31 @@ public partial class CustomStyleEditorWindow : Window
         }
 
         apply(CustomSplashFeatureRegistry.Ensure(element, kind));
+    }
+
+    private void OnLayerTopClick(object? sender, RoutedEventArgs e) =>
+        ApplyLayerAction(element => SendToLayerEdge(element, front: true));
+
+    private void OnLayerUpClick(object? sender, RoutedEventArgs e) =>
+        ApplyLayerAction(element => MoveLayer(element, 1));
+
+    private void OnLayerDownClick(object? sender, RoutedEventArgs e) =>
+        ApplyLayerAction(element => MoveLayer(element, -1));
+
+    private void OnLayerBottomClick(object? sender, RoutedEventArgs e) =>
+        ApplyLayerAction(element => SendToLayerEdge(element, front: false));
+
+    private void ApplyLayerAction(Action<CustomSplashElement> action)
+    {
+        if (_selected is not { } element)
+        {
+            return;
+        }
+
+        PushUndo();
+        action(element);
+        RefreshAfterLayerChange();
+        BuildElementSettings();
     }
 
     private Button CreateLayerButton(string text, Action action)

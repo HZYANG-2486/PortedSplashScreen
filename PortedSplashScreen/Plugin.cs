@@ -66,10 +66,22 @@ public class Plugin : PluginBase
 
         services.AddSettingsPage<SplashSettingsPage>();
 
-        // 异常崩溃、内存看门狗等场景会以 -q 静默重启，此时可以完全不注册启动画面。
+        // 异常崩溃、内存看门狗等场景会以 -q 静默重启；部分异常退出不带 -q，
+        // 再用 .startup-count 兜底判断上一次会话是否未正常退出。
+        var abnormalStartup = false;
+        try
+        {
+            abnormalStartup = QuietRestartPolicy.IsAbnormalStartup(CommonDirectories.AppRootFolderPath);
+        }
+        catch
+        {
+            // 读取失败时按正常启动处理
+        }
+
         if (QuietRestartPolicy.ShouldSkipSplash(
                 Settings.SkipSplashOnQuietRestart,
-                Environment.GetCommandLineArgs()))
+                Environment.GetCommandLineArgs(),
+                abnormalStartup))
         {
             return;
         }
