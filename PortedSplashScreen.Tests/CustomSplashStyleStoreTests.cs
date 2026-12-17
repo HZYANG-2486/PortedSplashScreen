@@ -197,6 +197,53 @@ public sealed class CustomSplashStyleStoreTests : IDisposable
     }
 
     [Fact]
+    public void ExportPackage_IncludesMaskFeatureAsset()
+    {
+        Directory.CreateDirectory(_root);
+        var maskPath = Path.Combine(_root, "mask.png");
+        File.WriteAllBytes(maskPath, [4, 5, 6]);
+
+        var style = CustomSplashStyleStore.CreateBlank("蒙版打包");
+        style.Images.Add(maskPath);
+        style.Elements.Add(new CustomSplashElement
+        {
+            Kind = CustomSplashElement.KindText,
+            Features =
+            [
+                new ElementFeature
+                {
+                    Kind = CustomSplashFeatureKinds.Mask,
+                    Mode = "Image",
+                    ImageKey = maskPath
+                }
+            ]
+        });
+
+        var package = Path.Combine(Path.GetTempPath(),
+            "ported-splash-package-" + Guid.NewGuid().ToString("N") + ".zip");
+        try
+        {
+            Assert.True(CustomSplashStyleStore.TryExport(style, package, out var error), error);
+            using var archive = ZipFile.OpenRead(package);
+            Assert.Contains(archive.Entries,
+                entry => entry.FullName.StartsWith("assets/", StringComparison.Ordinal) &&
+                         entry.Name == "mask.png");
+
+            var jsonEntry = archive.GetEntry("style.json");
+            Assert.NotNull(jsonEntry);
+            using var reader = new StreamReader(jsonEntry!.Open());
+            Assert.Contains("assets/mask.png", reader.ReadToEnd());
+        }
+        finally
+        {
+            if (File.Exists(package))
+            {
+                File.Delete(package);
+            }
+        }
+    }
+
+    [Fact]
     public void ExportJson_WritesPlainStyleFile()
     {
         Directory.CreateDirectory(_root);
@@ -448,5 +495,133 @@ public sealed class CustomSplashStyleStoreTests : IDisposable
                 File.Delete(package);
             }
         }
+    }
+
+    [Fact]
+    public void Resources_CollectReferencesAndSeparateUnused()
+    {
+        var style = new CustomSplashStyle
+        {
+            BackgroundImage = "style-assets/bg.png",
+            Images = ["style-assets/bg.png", "style-assets/unused.png", "style-assets/feature.png"],
+            Elements =
+            [
+                new CustomSplashElement
+                {
+                    Kind = CustomSplashElement.KindImage,
+                    ImageKey = "style-assets/bg.png",
+                    Features =
+                    [
+                        new ElementFeature
+                        {
+                            Kind = CustomSplashFeatureKinds.Mask,
+                            ImageKey = "style-assets/feature.png"
+                        }
+                    ]
+                }
+            ]
+        };
+
+        var all = CustomSplashStyleStore.CollectReferences(style);
+        Assert.Contains("style-assets/bg.png", all);
+        Assert.Contains("style-assets/unused.png", all);
+        Assert.Contains("style-assets/feature.png", all);
+
+        var used = CustomSplashStyleStore.CollectUsedReferences(style);
+        Assert.Contains("style-assets/bg.png", used);
+        Assert.Contains("style-assets/feature.png", used);
+        Assert.DoesNotContain("style-assets/unused.png", used);
+
+        var unused = CustomSplashStyleStore.GetUnusedReferences(style);
+        Assert.Equal(["style-assets/unused.png"], unused);
+    }
+
+    [Fact]
+    public void Resources_RemoveReferenceClearsAllOccurrences()
+    {
+        var style = new CustomSplashStyle
+        {
+            BackgroundImage = "style-assets/shared.png",
+            Images = ["style-assets/shared.png"],
+            Elements =
+            [
+                new CustomSplashElement
+                {
+                    Kind = CustomSplashElement.KindImage,
+                    ImageKey = "style-assets/shared.png",
+                    Features =
+                    [
+                        new ElementFeature
+                        {
+                            Kind = CustomSplashFeatureKinds.Mask,
+                            ImageKey = "style-assets/shared.png"
+                        }
+                    ]
+                }
+            ]
+        };
+
+        Assert.True(CustomSplashStyleStore.RemoveReference(style, "style-assets/shared.png"));
+        Assert.Equal("", style.BackgroundImage);
+        Assert.Empty(style.Images);
+        Assert.Equal("", style.Elements[0].ImageKey);
+        Assert.Equal("", style.Elements[0].Features[0].ImageKey);
+    }
+
+    [Fact]
+    public void Resources_CleanupRemovesUnusedReferencesAndOrphanFiles()
+    {
+        const string fileName = "style.json";
+        var assetDirectory = Path.Combine(_root, "style-assets");
+        Directory.CreateDirectory(assetDirectory);
+        var usedPath = Path.Combine(assetDirectory, "used.png");
+        var featurePath = Path.Combine(assetDirectory, "feature.png");
+        var orphanPath = Path.Combine(assetDirectory, "orphan.png");
+        File.WriteAllText(usedPath, "used");
+        File.WriteAllText(featurePath, "feature");
+        File.WriteAllText(orphanPath, "orphan");
+
+        var style = new CustomSplashStyle
+        {
+            Images = ["style-assets/used.png", "style-assets/feature.png", "style-assets/orphan.png"],
+            Elements =
+            [
+                new CustomSplashElement
+                {
+                    Kind = CustomSplashElement.KindImage,
+                    ImageKey = "style-assets/used.png",
+                    Features =
+                    [
+                        new ElementFeature
+                        {
+                            Kind = CustomSplashFeatureKinds.Mask,
+                            ImageKey = "style-assets/feature.png"
+                        }
+                    ]
+                }
+            ]
+        };
+
+        Assert.True(CustomSplashStyleStore.TryCleanupUnusedAssets(style, fileName,
+            out var removed, out var deleted, out var error), error);
+        Assert.Equal(1, removed);
+        Assert.Equal(1, deleted);
+        Assert.True(File.Exists(usedPath));
+        Assert.True(File.Exists(featurePath));
+        Assert.False(File.Exists(orphanPath));
+        Assert.DoesNotContain("style-assets/orphan.png", style.Images);
+    }
+
+    [Fact]
+    public void Resources_DeleteManagedAssetRejectsOutsidePath()
+    {
+        const string fileName = "style.json";
+        Directory.CreateDirectory(_root);
+        var outside = Path.Combine(_root, "outside.png");
+        File.WriteAllText(outside, "outside");
+
+        Assert.False(CustomSplashStyleStore.TryDeleteStyleAsset(fileName, outside, out var error));
+        Assert.Contains("资源目录", error);
+        Assert.True(File.Exists(outside));
     }
 }

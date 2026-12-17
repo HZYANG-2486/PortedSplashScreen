@@ -186,9 +186,14 @@ public static class CustomSplashStyleSerializer
         }
 
         if (element.Kind.Equals(CustomSplashElement.KindText, StringComparison.OrdinalIgnoreCase) &&
-            element.Text.Length > 2000)
+            (element.Text?.Length ?? 0) > 2000)
         {
             return "文字元素内容不能超过 2000 个字符。";
+        }
+
+        if ((element.FontFamily?.Length ?? 0) > 200)
+        {
+            return "字体名称不能超过 200 个字符。";
         }
 
         if (element.Kind.Equals(CustomSplashElement.KindImage, StringComparison.OrdinalIgnoreCase) &&

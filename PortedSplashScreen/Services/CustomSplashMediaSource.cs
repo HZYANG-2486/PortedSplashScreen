@@ -33,10 +33,20 @@ public sealed class CustomSplashMediaSource : IDisposable
 
         foreach (var element in style.Elements)
         {
-            if (element.Kind == CustomSplashElement.KindImage &&
+            if (element.Kind is CustomSplashElement.KindImage or CustomSplashElement.KindMask &&
                 !string.IsNullOrWhiteSpace(element.ImageKey))
             {
                 yield return element.ImageKey;
+            }
+
+            foreach (var feature in element.Features)
+            {
+                if (feature != null &&
+                    feature.Kind.Equals(CustomSplashFeatureKinds.Mask, StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(feature.ImageKey))
+                {
+                    yield return feature.ImageKey;
+                }
             }
         }
     }

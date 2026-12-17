@@ -201,4 +201,47 @@ public class CustomSplashStyleValuesTests
         Assert.Equal(0, CustomSplashStyleValues.ProgressFillWidth(200, -1));
         Assert.Equal(200, CustomSplashStyleValues.ProgressFillWidth(200, 3));
     }
+
+    [Fact]
+    public void AddRuntimePlaceholders_FillsTimeProgressAndAliases()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            ["Version"] = "1.2.3",
+            ["Progress"] = "60"
+        };
+
+        CustomSplashTextFormatter.AddRuntimePlaceholders(values, new DateTime(2024, 1, 1, 9, 8, 7));
+
+        Assert.Equal("09:08:07", values["Time"]);
+        Assert.Equal("09:08", values["TimeShort"]);
+        Assert.Equal("2024-01-01", values["Date"]);
+        Assert.Equal("2024-01-01 09:08:07", values["DateTime"]);
+        Assert.Equal("2024", values["Year"]);
+        Assert.Equal("1", values["Month"]);
+        Assert.Equal("1", values["Day"]);
+        Assert.Equal("9", values["Hour"]);
+        Assert.Equal("8", values["Minute"]);
+        Assert.Equal("7", values["Second"]);
+        Assert.Equal("星期一", values["DayOfWeek"]);
+        Assert.Equal("1.2.3", values["AppVersion"]);
+        Assert.Equal("60%", values["ProgressPercent"]);
+        Assert.False(string.IsNullOrWhiteSpace(values["OS"]));
+        Assert.False(string.IsNullOrWhiteSpace(values["PluginVersion"]));
+    }
+
+    [Theory]
+    [InlineData(0, 8, 0)]
+    [InlineData(7, 8, 8)]
+    [InlineData(9, 8, 8)]
+    [InlineData(15, 8, 16)]
+    [InlineData(14, 10, 10)]
+    [InlineData(16, 10, 20)]
+    [InlineData(3, 0, 3)]
+    [InlineData(-3, 0, -3)]
+    [InlineData(3, -8, 3)]
+    public void SnapToGrid_UsesConfiguredPrecision(double value, double gridSize, double expected)
+    {
+        Assert.Equal(expected, CustomSplashStyleValues.SnapToGrid(value, gridSize));
+    }
 }

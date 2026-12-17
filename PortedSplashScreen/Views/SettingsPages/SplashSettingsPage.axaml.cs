@@ -67,7 +67,6 @@ public partial class SplashSettingsPage : SettingsPageBase
             () => Plugin.Settings.UseRenderThreadPlayback);
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _previewTimer.Tick += OnPreviewTimerTick;
-        _lastNonCreateSplashKind = Plugin.Settings.SplashKind == 10 ? 9 : Plugin.Settings.SplashKind;
         RefreshStyleList();
         _ = RefreshAssetStatusAsync();
     }
@@ -91,19 +90,6 @@ public partial class SplashSettingsPage : SettingsPageBase
 
     private void OnSettingsPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(Settings.SplashKind) &&
-            Plugin.Settings.SplashKind == 10 && !_creatingCustomStyle)
-        {
-            CreateCustomStyleFromEntry();
-            return;
-        }
-
-        if (e.PropertyName == nameof(Settings.SplashKind) &&
-            Plugin.Settings.SplashKind is >= 0 and <= 9)
-        {
-            _lastNonCreateSplashKind = Plugin.Settings.SplashKind;
-        }
-
         if (e.PropertyName == nameof(Settings.SplashKind))
         {
             // 切换样式时恢复该样式在原仓库中的默认圆角
@@ -534,44 +520,31 @@ public partial class SplashSettingsPage : SettingsPageBase
     private CustomSplashScene? _previewScene;
     private CustomSplashStyle? _previewStyle;
     private double _previewProgress;
-    private int _lastNonCreateSplashKind;
     private bool _syncingStyleSelection;
-    private bool _creatingCustomStyle;
 
-    /// <summary>选择“创建自定义样式…”时，新建样式文件并保持当前启动屏幕类型，仅给出提示。</summary>
-    private void CreateCustomStyleFromEntry()
+    /// <summary>样式下拉框末尾的“创建新样式…”条目。</summary>
+    private static readonly CustomSplashStyleEntry CreateStyleEntry = new()
     {
-        _creatingCustomStyle = true;
-        try
+        FileName = "",
+        Style = new CustomSplashStyle { Name = "＋ 创建新样式…" }
+    };
+
+    /// <summary>在自定义样式下拉框中创建新样式，并立即选中它。</summary>
+    private void CreateCustomStyleFromStyleBox()
+    {
+        if (!CustomSplashStyleStore.TryCreateStyle("自定义样式", out var style, out var fileName,
+                out var error) || fileName == null)
         {
-            var restore = _lastNonCreateSplashKind is >= 0 and <= 9 ? _lastNonCreateSplashKind : 9;
-
-            if (!CustomSplashStyleStore.TryCreateStyle("自定义样式", out _, out var fileName, out var error) ||
-                fileName == null)
-            {
-                Plugin.Settings.SplashKind = restore;
-                ShowSplashKindHint($"创建样式失败：{error}");
-                return;
-            }
-
-            Plugin.Settings.CustomStyleFileName = fileName;
-            Plugin.Settings.SplashKind = restore;
-            RefreshStyleList();
+            StyleStatusText.Text = $"创建样式失败：{error}";
             SyncStyleSelection();
-            ShowSplashKindHint(
-                $"已创建样式「{fileName}」。切换到“自定义样式”后即可预览、编辑并使用它。");
+            return;
         }
-        finally
-        {
-            _creatingCustomStyle = false;
-        }
-    }
 
-    /// <summary>在“启动屏幕类型”下方显示操作结果，避免必须切换类型才能看到提示。</summary>
-    private void ShowSplashKindHint(string message)
-    {
-        SplashKindHintText.Text = message;
-        SplashKindHintText.IsVisible = !string.IsNullOrWhiteSpace(message);
+        Plugin.Settings.SplashKind = 9;
+        Plugin.Settings.CustomStyleFileName = fileName;
+        RefreshStyleList();
+        SyncStyleSelection();
+        StyleStatusText.Text = $"已创建样式「{style?.Name ?? fileName}」，可直接编辑。";
     }
 
     private async void OnEditStyleClick(object? sender, RoutedEventArgs e)
@@ -619,7 +592,7 @@ public partial class SplashSettingsPage : SettingsPageBase
     /// <summary>重新扫描样式目录并同步选中项。</summary>
     private void RefreshStyleList()
     {
-        _styleEntries = CustomSplashStyleStore.List();
+        _styleEntries = CustomSplashStyleStore.List().Append(CreateStyleEntry).ToList();
         ClearPreviewImages();
         _syncingStyleSelection = true;
         StyleBox.ItemsSource = _styleEntries;
@@ -650,6 +623,12 @@ public partial class SplashSettingsPage : SettingsPageBase
         var entry = SelectedStyleEntry;
         if (entry != null)
         {
+            if (string.IsNullOrEmpty(entry.FileName))
+            {
+                CreateCustomStyleFromStyleBox();
+                return;
+            }
+
             // 赋值会触发 PropertyChanged，由统一入口刷新预览，避免重复渲染
             Plugin.Settings.CustomStyleFileName = entry.FileName;
             return;
@@ -670,14 +649,18 @@ public partial class SplashSettingsPage : SettingsPageBase
         _previewScene.Update(_previewProgress, BuildPreviewPlaceholders(_previewProgress));
     }
 
-    private static IReadOnlyDictionary<string, string?> BuildPreviewPlaceholders(double progress) =>
-        new Dictionary<string, string?>
+    private static IReadOnlyDictionary<string, string?> BuildPreviewPlaceholders(double progress)
+    {
+        var values = new Dictionary<string, string?>
         {
             ["SplashStatus"] = "正在启动…",
             ["Progress"] = (progress * 100).ToString("0"),
             ["Version"] = AppBase.AppVersion?.ToString() ?? "",
             ["CodeName"] = AppBase.AppCodeName
         };
+        CustomSplashTextFormatter.AddRuntimePlaceholders(values, DateTime.Now);
+        return values;
+    }
 
     /// <summary>
     /// 用渲染器把当前选中的样式画到预览区，没有选中样式时预览内置模板。
@@ -826,6 +809,34 @@ public partial class SplashSettingsPage : SettingsPageBase
         RefreshStyleList();
         Plugin.Settings.CustomStyleFileName = fileName;
         SyncStyleSelection();
+    }
+
+    private void OnCleanupStyleResourcesClick(object? sender, RoutedEventArgs e)
+    {
+        var entry = SelectedStyleEntry;
+        if (entry == null || string.IsNullOrEmpty(entry.FileName))
+        {
+            StyleStatusText.Text = "请先选择一个自定义样式。";
+            return;
+        }
+
+        if (!CustomSplashStyleStore.TryCleanupUnusedAssets(entry.Style, entry.FileName,
+                out var removedReferences, out var deletedFiles, out var error))
+        {
+            StyleStatusText.Text = $"清理资源失败：{error}";
+            return;
+        }
+
+        if (!CustomSplashStyleStore.TrySave(entry.Style, entry.FileName, out _, out error))
+        {
+            StyleStatusText.Text = $"保存清理结果失败：{error}";
+            return;
+        }
+
+        RefreshStyleList();
+        SyncStyleSelection();
+        StyleStatusText.Text =
+            $"资源清理完成：移除 {removedReferences} 个未使用引用，删除 {deletedFiles} 个资源文件。";
     }
 
     private void OnOpenStyleFolderClick(object? sender, RoutedEventArgs e)

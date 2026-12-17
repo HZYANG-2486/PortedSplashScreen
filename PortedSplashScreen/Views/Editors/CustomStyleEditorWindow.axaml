@@ -188,7 +188,19 @@
                             <ComboBoxItem Content="150%" />
                             <ComboBoxItem Content="200%" />
                         </ComboBox>
-                        <TextBlock Text="拖动元素时会吸附到 8px 网格与画布中线；画布超出窗口时可滚动查看。"
+                        <TextBlock Text="吸附" VerticalAlignment="Center" FontSize="12" Margin="8,0,0,0" />
+                        <ComboBox x:Name="GridSizeBox" Width="96" SelectedIndex="4"
+                                  ToolTip.Tip="拖动或缩放时吸附到的网格精度">
+                            <ComboBoxItem Content="关闭" />
+                            <ComboBoxItem Content="1 px" />
+                            <ComboBoxItem Content="2 px" />
+                            <ComboBoxItem Content="4 px" />
+                            <ComboBoxItem Content="8 px" />
+                            <ComboBoxItem Content="10 px" />
+                            <ComboBoxItem Content="16 px" />
+                            <ComboBoxItem Content="32 px" />
+                        </ComboBox>
+                        <TextBlock Text="拖动元素时会吸附到网格与画布中线；画布超出窗口时可滚动查看。"
                                    FontSize="11" Foreground="#FF9A9A9A" VerticalAlignment="Center" />
                     </StackPanel>
                 </Border>

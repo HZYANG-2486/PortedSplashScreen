@@ -206,17 +206,7 @@ public static class CustomSplashStyleStore
 
             var mapping = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            var references = new List<string>();
-            if (!string.IsNullOrWhiteSpace(clone.BackgroundImage))
-            {
-                references.Add(clone.BackgroundImage!);
-            }
-
-            references.AddRange(clone.Images);
-            references.AddRange(clone.Elements
-                .Where(e => e.Kind == CustomSplashElement.KindImage &&
-                            !string.IsNullOrWhiteSpace(e.ImageKey))
-                .Select(e => e.ImageKey));
+            var references = CollectUsedReferences(clone).ToList();
 
             using var zip = ZipFile.Open(targetPath, ZipArchiveMode.Create);
             foreach (var reference in references.Distinct(StringComparer.OrdinalIgnoreCase))
@@ -322,13 +312,11 @@ public static class CustomSplashStyleStore
             RewriteReferences(style, reference =>
                 mapping.TryGetValue(reference, out var mapped) ? mapped : reference);
 
-            foreach (var element in style.Elements
-                         .Where(e => e.Kind == CustomSplashElement.KindImage))
+            foreach (var reference in CollectUsedReferences(style))
             {
-                if (!string.IsNullOrWhiteSpace(element.ImageKey) &&
-                    !style.Images.Contains(element.ImageKey, StringComparer.Ordinal))
+                if (!style.Images.Contains(reference, StringComparer.Ordinal))
                 {
-                    style.Images.Add(element.ImageKey);
+                    style.Images.Add(reference);
                 }
             }
 
@@ -413,6 +401,230 @@ public static class CustomSplashStyleStore
         }
 
         return candidate;
+    }
+
+    /// <summary>
+    /// 收集样式中所有资源引用（背景、图片列表、图片/蒙版元素、蒙版特性）。
+    /// </summary>
+    public static IReadOnlyList<string> CollectReferences(CustomSplashStyle style)
+    {
+        var references = new List<string>();
+        AddReference(references, style.BackgroundImage);
+        foreach (var image in style.Images)
+        {
+            AddReference(references, image);
+        }
+
+        foreach (var element in style.Elements)
+        {
+            AddReference(references, element.ImageKey);
+            foreach (var feature in element.Features)
+            {
+                if (feature != null &&
+                    feature.Kind.Equals(CustomSplashFeatureKinds.Mask, StringComparison.OrdinalIgnoreCase))
+                {
+                    AddReference(references, feature.ImageKey);
+                }
+            }
+        }
+
+        return references.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>只收集被背景或元素实际使用的资源，不包含图片列表里的孤立引用。</summary>
+    public static IReadOnlyList<string> CollectUsedReferences(CustomSplashStyle style)
+    {
+        var references = new List<string>();
+        AddReference(references, style.BackgroundImage);
+        foreach (var element in style.Elements)
+        {
+            if (element.Kind is CustomSplashElement.KindImage or CustomSplashElement.KindMask)
+            {
+                AddReference(references, element.ImageKey);
+            }
+
+            foreach (var feature in element.Features)
+            {
+                if (feature != null &&
+                    feature.Kind.Equals(CustomSplashFeatureKinds.Mask, StringComparison.OrdinalIgnoreCase))
+                {
+                    AddReference(references, feature.ImageKey);
+                }
+            }
+        }
+
+        return references.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>图片列表中未被任何背景或元素使用的引用。</summary>
+    public static IReadOnlyList<string> GetUnusedReferences(CustomSplashStyle style)
+    {
+        var used = new HashSet<string>(CollectUsedReferences(style), StringComparer.OrdinalIgnoreCase);
+        return style.Images
+            .Where(reference => !used.Contains(reference))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>从背景、图片列表、元素与蒙版特性中移除指定引用。</summary>
+    public static bool RemoveReference(CustomSplashStyle style, string reference)
+    {
+        var removed = false;
+        if (string.Equals(style.BackgroundImage, reference, StringComparison.OrdinalIgnoreCase))
+        {
+            style.BackgroundImage = "";
+            removed = true;
+        }
+
+        removed |= style.Images.RemoveAll(
+            item => string.Equals(item, reference, StringComparison.OrdinalIgnoreCase)) > 0;
+
+        foreach (var element in style.Elements)
+        {
+            if (string.Equals(element.ImageKey, reference, StringComparison.OrdinalIgnoreCase))
+            {
+                element.ImageKey = "";
+                removed = true;
+            }
+
+            foreach (var feature in element.Features)
+            {
+                if (feature != null &&
+                    string.Equals(feature.ImageKey, reference, StringComparison.OrdinalIgnoreCase))
+                {
+                    feature.ImageKey = "";
+                    removed = true;
+                }
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>样式对应的资源目录：<c>Styles/&lt;样式名&gt;-assets</c>。</summary>
+    public static string? GetStyleAssetDirectory(string? fileName)
+    {
+        var normalized = NormalizeFileName(fileName, null);
+        if (normalized == null)
+        {
+            return null;
+        }
+
+        return Path.Combine(GetDirectory(), Path.GetFileNameWithoutExtension(normalized) + "-assets");
+    }
+
+    /// <summary>列举样式资源目录中的文件。</summary>
+    public static IReadOnlyList<string> EnumerateStyleAssets(string? fileName)
+    {
+        var directory = GetStyleAssetDirectory(fileName);
+        if (directory == null || !Directory.Exists(directory))
+        {
+            return [];
+        }
+
+        try
+        {
+            return Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly).ToList();
+        }
+        catch (Exception)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>删除样式资源目录中的文件；只允许删除该目录内的文件。</summary>
+    public static bool TryDeleteStyleAsset(string? fileName, string assetPath, out string? error)
+    {
+        error = null;
+        var directory = GetStyleAssetDirectory(fileName);
+        if (directory == null)
+        {
+            error = "样式文件名无效。";
+            return false;
+        }
+
+        try
+        {
+            var root = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
+            var fullPath = Path.GetFullPath(assetPath);
+            if (!fullPath.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+            {
+                error = "只能删除当前样式资源目录内的文件。";
+                return false;
+            }
+
+            if (!File.Exists(fullPath))
+            {
+                error = "文件不存在。";
+                return false;
+            }
+
+            File.Delete(fullPath);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 清理未使用资源：移除图片列表中的孤立引用，并删除样式资源目录中不再被引用的文件。
+    /// 返回被移除的引用与删除的文件数量。
+    /// </summary>
+    public static bool TryCleanupUnusedAssets(CustomSplashStyle style, string? fileName,
+        out int removedReferences, out int deletedFiles, out string? error)
+    {
+        removedReferences = 0;
+        deletedFiles = 0;
+        error = null;
+
+        try
+        {
+            foreach (var reference in GetUnusedReferences(style))
+            {
+                if (RemoveReference(style, reference))
+                {
+                    removedReferences++;
+                }
+            }
+
+            var used = new HashSet<string>(CollectUsedReferences(style), StringComparer.OrdinalIgnoreCase);
+            var directory = GetStyleAssetDirectory(fileName);
+            if (directory != null && Directory.Exists(directory))
+            {
+                var stem = Path.GetFileName(directory);
+                foreach (var path in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
+                {
+                    var reference = stem + "/" + Path.GetFileName(path);
+                    if (used.Contains(reference))
+                    {
+                        continue;
+                    }
+
+                    if (TryDeleteStyleAsset(fileName, path, out _))
+                    {
+                        deletedFiles++;
+                    }
+                }
+            }
+
+            return true;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+            return false;
+        }
+    }
+
+    private static void AddReference(ICollection<string> references, string? reference)
+    {
+        if (!string.IsNullOrWhiteSpace(reference))
+        {
+            references.Add(reference);
+        }
     }
 
     /// <summary>删除样式目录中的指定样式文件。</summary>

@@ -47,6 +47,13 @@ public partial class CustomStyleEditorWindow : Window
     private double _rotateStartAngle;
     private double _rotateStartPointer;
     private bool _syncingElementList;
+    private bool _syncingGridSize;
+
+    /// <summary>吸附网格下拉框对应的像素值，0 表示关闭。</summary>
+    private static readonly int[] GridSizes = [0, 1, 2, 4, 8, 10, 16, 32];
+
+    private double GridSize =>
+        Math.Clamp(Plugin.Instance?.Settings.CustomStyleEditorGridSize ?? 8, 0, 64);
     private bool _dirty;
     private bool _closeConfirmed;
 
@@ -99,6 +106,7 @@ public partial class CustomStyleEditorWindow : Window
         CanvasHeightBox.ValueChanged += OnCanvasSizeChanged;
         CanvasCornerRadiusBox.ValueChanged += OnCanvasCornerRadiusChanged;
         ZoomBox.SelectionChanged += (_, _) => ApplyZoom();
+        InitializeGridSizeBox();
         CreateSelectionHandles();
         DesignCanvas.PointerMoved += OnCanvasPointerMoved;
         DesignCanvas.PointerReleased += OnCanvasPointerReleased;
@@ -112,22 +120,28 @@ public partial class CustomStyleEditorWindow : Window
         };
     }
 
-    private CustomSplashRenderContext CreateContext() => new()
+    private CustomSplashRenderContext CreateContext()
     {
-        Progress = 0.6,
-        ShowImagePlaceholders = true,
-        ImageResolver = key => string.IsNullOrWhiteSpace(key) || !_images.TryGetValue(key, out var image)
-            ? null
-            : image,
-        Placeholders = new Dictionary<string, string?>
+        var placeholders = new Dictionary<string, string?>
         {
             ["SplashStatus"] = "正在启动…",
             ["Progress"] = "60",
             ["Version"] = "1.1.0.1",
             ["CodeName"] = "ClassIsland"
-        },
-        EnableAnimations = false
-    };
+        };
+        CustomSplashTextFormatter.AddRuntimePlaceholders(placeholders, DateTime.Now);
+
+        return new CustomSplashRenderContext
+        {
+            Progress = 0.6,
+            ShowImagePlaceholders = true,
+            ImageResolver = key => string.IsNullOrWhiteSpace(key) || !_images.TryGetValue(key, out var image)
+                ? null
+                : image,
+            Placeholders = placeholders,
+            EnableAnimations = false
+        };
+    }
 
     private async Task LoadImagesAsync()
     {
@@ -139,8 +153,15 @@ public partial class CustomStyleEditorWindow : Window
 
         keys.AddRange(_style.Images);
         keys.AddRange(_style.Elements
-            .Where(e => e.Kind == CustomSplashElement.KindImage && !string.IsNullOrWhiteSpace(e.ImageKey))
+            .Where(e => e.Kind is CustomSplashElement.KindImage or CustomSplashElement.KindMask &&
+                        !string.IsNullOrWhiteSpace(e.ImageKey))
             .Select(e => e.ImageKey));
+        keys.AddRange(_style.Elements
+            .SelectMany(e => e.Features)
+            .Where(f => f != null &&
+                        f.Kind.Equals(CustomSplashFeatureKinds.Mask, StringComparison.OrdinalIgnoreCase) &&
+                        !string.IsNullOrWhiteSpace(f.ImageKey))
+            .Select(f => f.ImageKey));
 
         foreach (var key in keys.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -402,7 +423,7 @@ public partial class CustomStyleEditorWindow : Window
             }
         }
 
-        return Math.Round(value / 8) * 8;
+        return CustomSplashStyleValues.SnapToGrid(value, GridSize);
     }
 
     private void SyncGeometryBoxes(CustomSplashElement element)
@@ -492,7 +513,7 @@ public partial class CustomStyleEditorWindow : Window
             }
         }
 
-        return Math.Round(value / 8) * 8;
+        return CustomSplashStyleValues.SnapToGrid(value, GridSize);
     }
 
     private void OnCanvasPointerReleased(object? sender, PointerReleasedEventArgs e)
@@ -588,6 +609,29 @@ public partial class CustomStyleEditorWindow : Window
 
         var text = value.Replace("\r", " ").Replace("\n", " ").Trim();
         return text.Length > 20 ? text[..20] + "…" : text;
+    }
+
+    private void InitializeGridSizeBox()
+    {
+        var size = Plugin.Instance?.Settings.CustomStyleEditorGridSize ?? 8;
+        var index = Array.IndexOf(GridSizes, size);
+        _syncingGridSize = true;
+        GridSizeBox.SelectedIndex = index >= 0 ? index : Array.IndexOf(GridSizes, 8);
+        _syncingGridSize = false;
+
+        GridSizeBox.SelectionChanged += (_, _) =>
+        {
+            if (_syncingGridSize || GridSizeBox.SelectedIndex < 0 ||
+                GridSizeBox.SelectedIndex >= GridSizes.Length)
+            {
+                return;
+            }
+
+            if (Plugin.Instance?.Settings is { } settings)
+            {
+                settings.CustomStyleEditorGridSize = GridSizes[GridSizeBox.SelectedIndex];
+            }
+        };
     }
 
     private void ApplyZoom()
@@ -791,6 +835,10 @@ public partial class CustomStyleEditorWindow : Window
                 });
                 break;
 
+            case CustomSplashPropertyEditor.PlaceholderText:
+                AddPlaceholderTextRow(element, property);
+                break;
+
             case CustomSplashPropertyEditor.Number:
                 AddNumberRow(property.Label, AsDouble(property.Get(element)), value =>
                 {
@@ -827,6 +875,76 @@ public partial class CustomStyleEditorWindow : Window
                 AddComponentImageRow(element, property, allowVideo: false);
                 break;
         }
+    }
+
+    private void AddPlaceholderTextRow(CustomSplashElement element,
+        CustomSplashPropertyDescriptor property)
+    {
+        var panel = new StackPanel { Spacing = 4 };
+        var textBox = new TextBox
+        {
+            Text = property.Get(element) as string ?? "",
+            AcceptsReturn = true,
+            TextWrapping = TextWrapping.Wrap,
+            MinHeight = 62
+        };
+        textBox.TextChanged += (_, _) =>
+        {
+            if (_syncing)
+            {
+                return;
+            }
+
+            property.Set(element, textBox.Text ?? "");
+            RefreshSelectedContent();
+        };
+        panel.Children.Add(textBox);
+
+        var insertRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        var placeholders = new ComboBox
+        {
+            ItemsSource = CustomSplashTextFormatter.WellKnown,
+            SelectedIndex = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var insert = new Button { Content = "插入", Margin = new Thickness(6, 0, 0, 0) };
+        insert.Click += (_, _) =>
+        {
+            if (placeholders.SelectedItem is not CustomSplashPlaceholder placeholder)
+            {
+                return;
+            }
+
+            var text = textBox.Text ?? "";
+            var start = textBox.SelectionStart;
+            var end = textBox.SelectionEnd;
+            if (start < 0 || end < start)
+            {
+                start = Math.Clamp(textBox.CaretIndex, 0, text.Length);
+                end = start;
+            }
+
+            start = Math.Clamp(start, 0, text.Length);
+            end = Math.Clamp(end, start, text.Length);
+            textBox.Text = text.Remove(start, end - start).Insert(start, placeholder.Token);
+            textBox.CaretIndex = start + placeholder.Token.Length;
+            property.Set(element, textBox.Text);
+            RefreshSelectedContent();
+        };
+        insertRow.Children.Add(placeholders);
+        Grid.SetColumn(insert, 1);
+        insertRow.Children.Add(insert);
+        panel.Children.Add(insertRow);
+
+        panel.Children.Add(new TextBlock
+        {
+            Text = "占位符会在预览和真实启动时替换；未知占位符保持原样。",
+            FontSize = 11,
+            Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        AddRow(property.Label, panel);
     }
 
     private void AddComponentComboRow(CustomSplashElement element,
@@ -900,6 +1018,35 @@ public partial class CustomStyleEditorWindow : Window
             StatusText.Text = $"已加入图片：{reference}";
         };
 
+        var remote = new Button { Content = "网络地址…" };
+        remote.Click += async (_, _) =>
+        {
+            var url = await PromptForTextAsync("添加网络资源",
+                "输入图片或视频的 http/https 地址：", "https://example.com/bg.mp4");
+            if (url == null)
+            {
+                return;
+            }
+
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                StatusText.Text = "网络地址无效，需要 http 或 https 链接。";
+                return;
+            }
+
+            PushUndo();
+            if (!_style.Images.Contains(url, StringComparer.OrdinalIgnoreCase))
+            {
+                _style.Images.Add(url);
+            }
+
+            property.Set(element, url);
+            _ = StyleImageLoader.ResolveLocalPathAsync(url);
+            RefreshSelectedContent();
+            StatusText.Text = "已添加网络资源，启动时会下载并缓存。";
+        };
+
         var clear = new Button { Content = "清除" };
         clear.Click += (_, _) =>
         {
@@ -911,6 +1058,7 @@ public partial class CustomStyleEditorWindow : Window
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         buttons.Children.Add(pick);
+        buttons.Children.Add(remote);
         buttons.Children.Add(clear);
         panel.Children.Add(buttons);
 
@@ -947,11 +1095,43 @@ public partial class CustomStyleEditorWindow : Window
         });
         ElementSettingsHost.Children.Add(new TextBlock
         {
-            Text = "圆角、描边与阴影可以应用到任意控件。",
+            Text = "圆角、描边、阴影、字体与蒙版可以应用到任意控件。",
             FontSize = 11,
             Foreground = new SolidColorBrush(Color.Parse("#FF9A9A9A")),
             TextWrapping = TextWrapping.Wrap
         });
+
+        var fontBox = new AutoCompleteBox
+        {
+            Text = element.FontFamily,
+            Watermark = "默认字体或已安装字体名",
+            MinimumPrefixLength = 0
+        };
+        try
+        {
+            fontBox.ItemsSource = FontManager.Current.SystemFonts
+                .Select(font => font.Name)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(name => name, StringComparer.CurrentCulture)
+                .ToList();
+        }
+        catch (Exception)
+        {
+            // 某些无字体服务的环境下忽略字体列表，仍允许手动输入
+        }
+
+        fontBox.PropertyChanged += (_, args) =>
+        {
+            if (_syncing || args.Property != AutoCompleteBox.TextProperty)
+            {
+                return;
+            }
+
+            element.FontFamily = fontBox.Text?.Trim() ?? "";
+            RefreshSelectedContent();
+        };
+        AddRow("字体", fontBox);
 
         AddNumberRow("圆角", CustomSplashFeatureRegistry.GetCornerRadius(element), value =>
         {
@@ -1144,6 +1324,34 @@ public partial class CustomStyleEditorWindow : Window
             BuildElementSettings();
             RefreshSelectedContent();
         };
+        var remote = new Button { Content = "网络地址…" };
+        remote.Click += async (_, _) =>
+        {
+            var url = await PromptForTextAsync("添加网络蒙版",
+                "输入图片的 http/https 地址：", "https://example.com/mask.png");
+            if (url == null)
+            {
+                return;
+            }
+
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                StatusText.Text = "网络地址无效，需要 http 或 https 链接。";
+                return;
+            }
+
+            PushUndo();
+            if (!_style.Images.Contains(url, StringComparer.OrdinalIgnoreCase))
+            {
+                _style.Images.Add(url);
+            }
+
+            feature.ImageKey = url;
+            _ = StyleImageLoader.ResolveLocalPathAsync(url);
+            BuildElementSettings();
+            RefreshSelectedContent();
+        };
         var clear = new Button { Content = "清除" };
         clear.Click += (_, _) =>
         {
@@ -1153,6 +1361,7 @@ public partial class CustomStyleEditorWindow : Window
             BuildElementSettings();
         };
         buttons.Children.Add(pick);
+        buttons.Children.Add(remote);
         buttons.Children.Add(clear);
         panel.Children.Add(buttons);
 
@@ -1677,6 +1886,59 @@ public partial class CustomStyleEditorWindow : Window
         Cancel
     }
 
+    private async Task<string?> PromptForTextAsync(string title, string label, string watermark)
+    {
+        var tcs = new TaskCompletionSource<string?>();
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 520,
+            Height = 210,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+
+        var box = new TextBox { Watermark = watermark };
+        var okButton = new Button { Content = "确定", IsDefault = true };
+        var cancelButton = new Button { Content = "取消", IsCancel = true };
+        okButton.Click += (_, _) =>
+        {
+            var text = box.Text?.Trim();
+            tcs.TrySetResult(string.IsNullOrWhiteSpace(text) ? null : text);
+            dialog.Close();
+        };
+        cancelButton.Click += (_, _) =>
+        {
+            tcs.TrySetResult(null);
+            dialog.Close();
+        };
+        dialog.Closed += (_, _) => tcs.TrySetResult(null);
+        dialog.Opened += (_, _) => box.Focus();
+
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(20),
+            Spacing = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            Children =
+            {
+                new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap },
+                box,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { cancelButton, okButton }
+                }
+            }
+        };
+
+        dialog.Show(this);
+        return await tcs.Task;
+    }
+
     private async Task<UnsavedChoice> ShowUnsavedDialogAsync()
     {
         var tcs = new TaskCompletionSource<UnsavedChoice>();
@@ -1702,6 +1964,8 @@ public partial class CustomStyleEditorWindow : Window
         {
             Margin = new Thickness(20),
             Spacing = 16,
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Children =
             {
                 new TextBlock

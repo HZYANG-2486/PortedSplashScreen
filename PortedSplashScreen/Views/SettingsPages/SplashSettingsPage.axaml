@@ -36,21 +36,13 @@
                         <ComboBoxItem>Adobe Photoshop</ComboBoxItem>
                         <ComboBoxItem>ALLS</ComboBoxItem>
                         <ComboBoxItem>自定义样式</ComboBoxItem>
-                        <ComboBoxItem>创建自定义样式…</ComboBoxItem>
                     </ComboBox>
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>
 
-            <TextBlock x:Name="SplashKindHintText"
-                       Margin="0,0,0,4"
-                       FontSize="12"
-                       TextWrapping="Wrap"
-                       Classes="l-instructive"
-                       IsVisible="False" />
-
             <!-- 自定义样式（JSON） -->
             <controls:SettingsExpander Header="自定义样式"
-                                       Description="从 JSON 样式文件加载启动画面。可导入他人分享的样式，或导出一份模板后自行编辑；下方预览与真实启动画面使用同一渲染器，支持 GIF、动态 WebP 与视频（视频需要 FFmpeg）。修改后需重启应用生效。"
+                                       Description="从 JSON 样式文件加载启动画面。可导入他人分享的样式，或导出一份模板后自行编辑；下方预览与真实启动画面使用同一渲染器，支持 GIF、动态 WebP 与视频（视频需要 FFmpeg）。导入的本地资源只记录原路径，不复制到插件目录；导出 ZIP 时会一起打包。修改后需重启应用生效。"
                                        IconSource="{ci:FluentIconSource &#xE8A5;}">
                 <controls:SettingsExpander.IsVisible>
                     <Binding Path="Plugin.Settings.SplashKind" Converter="{x:Static ObjectConverters.Equal}">
@@ -77,6 +69,8 @@
                         <Button Content="导出…" Margin="0,0,8,8" Click="OnExportStyleClick" />
                         <Button Content="生成模板" Margin="0,0,8,8" Click="OnCreateSampleStyleClick" />
                         <Button Content="打开文件夹" Margin="0,0,8,8" Click="OnOpenStyleFolderClick" />
+                        <Button Content="清理资源…" Margin="0,0,8,8" Click="OnCleanupStyleResourcesClick"
+                                ToolTip.Tip="移除未使用的图片引用，并删除旧样式资源目录中不再被引用的文件" />
                         <Button Content="删除样式…" Margin="0,0,8,8" Click="OnDeleteStyleClick" />
                     </WrapPanel>
                     <Border Height="300" CornerRadius="8" ClipToBounds="True" Background="#11808080">

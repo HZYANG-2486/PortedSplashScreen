@@ -64,6 +64,10 @@ public static class CustomSplashStyleValues
         return (byte)Math.Clamp((int)Math.Round(scaled), 0, 255);
     }
 
+    /// <summary>把坐标吸附到指定精度的网格；精度小于等于 0 时返回原值。</summary>
+    public static double SnapToGrid(double value, double gridSize) =>
+        gridSize <= 0.0001 ? value : Math.Round(value / gridSize) * gridSize;
+
     /// <summary>归一化蒙版类型：Linear / Radial / Image。</summary>
     public static string NormalizeFeatureMask(string? mode) =>
         mode?.Trim().ToLowerInvariant() switch

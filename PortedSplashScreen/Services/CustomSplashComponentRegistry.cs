@@ -6,6 +6,7 @@ namespace PortedSplashScreen.Services;
 public enum CustomSplashPropertyEditor
 {
     Text,
+    PlaceholderText,
     Number,
     Color,
     Switch,
@@ -79,7 +80,7 @@ public static class CustomSplashComponentRegistry
             Foreground = "#FFFFFFFF"
         },
         [
-            new("文字", CustomSplashPropertyEditor.Text,
+            new("文字", CustomSplashPropertyEditor.PlaceholderText,
                 e => e.Text, (e, v) => e.Text = v as string ?? ""),
             new("字号", CustomSplashPropertyEditor.Number,
                 e => e.FontSize, (e, v) => e.FontSize = Math.Max(1, AsDouble(v)), Min: 1),
@@ -99,7 +100,7 @@ public static class CustomSplashComponentRegistry
         [
             new("图片", CustomSplashPropertyEditor.Image,
                 e => e.ImageKey, (e, v) => e.ImageKey = v as string ?? "",
-                Hint: "视频会在设置页预览和真实启动时播放，设计器中显示为占位。"),
+                Hint: "视频会在设置页预览和真实启动时播放，设计器中显示为占位。本地资源只记录原路径，导出 ZIP 时再打包；网络地址会缓存但不会写入导出包。"),
             new("填充方式", CustomSplashPropertyEditor.Combo,
                 e => CustomSplashStyleValues.NormalizeStretch(e.Stretch),
                 (e, v) => e.Stretch = v as string ?? "Uniform", StretchOptions)

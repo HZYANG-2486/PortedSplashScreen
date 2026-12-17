@@ -33,6 +33,11 @@ public partial class Settings : ObservableObject
     /// </summary>
     [ObservableProperty] private Color _customStyleEditorBackgroundColor = Color.Parse("#FF2B2B2B");
 
+    /// <summary>
+    /// 自定义样式设计器的吸附网格精度（像素）。0 表示关闭网格吸附，仅保留画布中线吸附。
+    /// </summary>
+    [ObservableProperty] private int _customStyleEditorGridSize = 8;
+
     [ObservableProperty] private bool _isCustomAndroidStudioSplashImageEnabled = false;
 
     [ObservableProperty] private string _customAndroidStudioSplashImagePath = "";

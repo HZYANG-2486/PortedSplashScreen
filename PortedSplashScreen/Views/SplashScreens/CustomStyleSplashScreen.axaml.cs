@@ -109,14 +109,18 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         previous?.Dispose();
     }
 
-    private static IReadOnlyDictionary<string, string?> BuildPlaceholders(string? status, int percent) =>
-        new Dictionary<string, string?>
+    private static IReadOnlyDictionary<string, string?> BuildPlaceholders(string? status, int percent)
+    {
+        var values = new Dictionary<string, string?>
         {
             ["SplashStatus"] = status,
             ["Progress"] = percent.ToString(),
             ["Version"] = AppBase.AppVersion?.ToString() ?? "",
             ["CodeName"] = AppBase.AppCodeName
         };
+        CustomSplashTextFormatter.AddRuntimePlaceholders(values, DateTime.Now);
+        return values;
+    }
 
     private void StopTimer()
     {

@@ -173,7 +173,14 @@ public static class CustomSplashStyleRenderer
 
         if (!string.IsNullOrWhiteSpace(element.FontFamily))
         {
-            text.FontFamily = new FontFamily(element.FontFamily);
+            try
+            {
+                text.FontFamily = new FontFamily(element.FontFamily);
+            }
+            catch (Exception)
+            {
+                // 字体名无效时回退到默认字体
+            }
         }
 
         context.TextBindings?.Add(new TextBinding { Element = element, Text = text });
