@@ -36,7 +36,9 @@ public static class CustomSplashTextFormatter
         new("{DayOfWeek}", "星期"),
         new("{UserName}", "当前用户名"),
         new("{MachineName}", "计算机名"),
-        new("{OS}", "操作系统")
+        new("{OS}", "操作系统"),
+        new("{hitokoto}", "一言（自动获取并更新）"),
+        new("{json:https://example.com/api|data.text}", "从 JSON 接口按路径取值")
     ];
 
     /// <summary>

@@ -35,6 +35,7 @@
     <Compile Include="..\PortedSplashScreen\Services\StyleEditHistory.cs" Link="StyleEditHistory.cs" />
     <Compile Include="..\PortedSplashScreen\Services\StyleMedia.cs" Link="StyleMedia.cs" />
     <Compile Include="..\PortedSplashScreen\Services\CustomSplashTextFormatter.cs" Link="CustomSplashTextFormatter.cs" />
+    <Compile Include="..\PortedSplashScreen\Services\CustomSplashRemotePlaceholderResolver.cs" Link="CustomSplashRemotePlaceholderResolver.cs" />
     <Compile Include="..\PortedSplashScreen\Models\CustomSplashStyle.cs" Link="CustomSplashStyle.cs" />
     <Compile Include="..\PortedSplashScreen\Models\ElementFeature.cs" Link="ElementFeature.cs" />
   </ItemGroup>

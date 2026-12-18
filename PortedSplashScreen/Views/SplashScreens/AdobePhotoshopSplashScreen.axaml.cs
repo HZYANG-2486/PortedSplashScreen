@@ -240,8 +240,7 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
         }
     }
 
-    private bool UseNativePlayback =>
-        OperatingSystem.IsWindows() && Plugin.Instance?.Settings.UseNativeWindowPlayback == true;
+    private bool UseNativePlayback => OperatingSystem.IsWindows();
 
     /// <summary>
     /// 播放视频：优先尝试原生子窗口（不依赖 UI 线程），失败时回退到 Avalonia 内嵌播放。

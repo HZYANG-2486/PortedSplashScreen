@@ -521,6 +521,7 @@ public partial class SplashSettingsPage : SettingsPageBase
     private CustomSplashStyle? _previewStyle;
     private double _previewProgress;
     private bool _syncingStyleSelection;
+    private readonly CustomSplashRemotePlaceholderResolver _previewRemotePlaceholders = new();
 
     /// <summary>样式下拉框末尾的“创建新样式…”条目。</summary>
     private static readonly CustomSplashStyleEntry CreateStyleEntry = new()
@@ -649,7 +650,7 @@ public partial class SplashSettingsPage : SettingsPageBase
         _previewScene.Update(_previewProgress, BuildPreviewPlaceholders(_previewProgress));
     }
 
-    private static IReadOnlyDictionary<string, string?> BuildPreviewPlaceholders(double progress)
+    private IReadOnlyDictionary<string, string?> BuildPreviewPlaceholders(double progress)
     {
         var values = new Dictionary<string, string?>
         {
@@ -659,6 +660,11 @@ public partial class SplashSettingsPage : SettingsPageBase
             ["CodeName"] = AppBase.AppCodeName
         };
         CustomSplashTextFormatter.AddRuntimePlaceholders(values, DateTime.Now);
+        foreach (var pair in _previewRemotePlaceholders.Values)
+        {
+            values[pair.Key] = pair.Value;
+        }
+
         return values;
     }
 
@@ -673,6 +679,7 @@ public partial class SplashSettingsPage : SettingsPageBase
         StylePreviewCanvas.Width = style.Width;
         StylePreviewCanvas.Height = style.Height;
         _previewStyle = style;
+        _previewMedia.PreloadLocal(style);
         RebuildPreviewScene(style);
 
         StyleStatusText.Text = entry == null
@@ -680,6 +687,20 @@ public partial class SplashSettingsPage : SettingsPageBase
             : $"正在预览「{entry.DisplayName}」：画布 {style.Width:0}×{style.Height:0}，共 {style.Elements.Count} 个元素。样式文件位于 Styles 目录。";
 
         _ = LoadPreviewMediaAsync(style);
+        _previewRemotePlaceholders.Clear();
+        _ = RefreshPreviewRemotePlaceholdersAsync(style);
+    }
+
+    private async Task RefreshPreviewRemotePlaceholdersAsync(CustomSplashStyle style)
+    {
+        await _previewRemotePlaceholders.RefreshAsync(style);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (ReferenceEquals(_previewStyle, style))
+            {
+                RebuildPreviewScene(style);
+            }
+        });
     }
 
     private void RebuildPreviewScene(CustomSplashStyle style)
@@ -718,6 +739,7 @@ public partial class SplashSettingsPage : SettingsPageBase
         _previewScene?.Dispose();
         _previewScene = null;
         _previewStyle = null;
+        _previewRemotePlaceholders.Clear();
         StylePreviewCanvas.Child = null;
         _previewMedia.Reset();
     }
@@ -809,6 +831,28 @@ public partial class SplashSettingsPage : SettingsPageBase
         RefreshStyleList();
         Plugin.Settings.CustomStyleFileName = fileName;
         SyncStyleSelection();
+    }
+
+    private async void OnManageStyleResourcesClick(object? sender, RoutedEventArgs e)
+    {
+        var entry = SelectedStyleEntry;
+        if (entry == null || string.IsNullOrEmpty(entry.FileName))
+        {
+            StyleStatusText.Text = "请先选择一个自定义样式。";
+            return;
+        }
+
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+        {
+            return;
+        }
+
+        var window = new StyleResourceManagerWindow(entry.Style, entry.FileName, () =>
+        {
+            RefreshStyleList();
+            SyncStyleSelection();
+        });
+        await window.ShowDialog(owner);
     }
 
     private void OnCleanupStyleResourcesClick(object? sender, RoutedEventArgs e)

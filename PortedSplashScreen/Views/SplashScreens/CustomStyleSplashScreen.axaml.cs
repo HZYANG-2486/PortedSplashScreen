@@ -20,10 +20,12 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
 
     private readonly CustomSplashStyle _style;
     private readonly CustomSplashMediaSource _media;
+    private readonly CustomSplashRemotePlaceholderResolver _remotePlaceholders = new();
     private CustomSplashScene? _scene;
     private DispatcherTimer? _timer;
     private string? _lastStatus;
     private int _lastPercent = -1;
+    private DateTime _lastPlaceholderTick = DateTime.MinValue;
 
     public CustomStyleSplashScreen(ISplashService splashService)
     {
@@ -42,6 +44,8 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         RootHost.Height = _style.Height;
         RootHost.CornerRadius = new CornerRadius(Math.Max(0, _style.CornerRadius));
 
+        // 先同步加载本地静态图片，避免启动窗口第一帧只有占位块
+        _media.PreloadLocal(_style);
         RenderScene(attachMedia: false);
     }
 
@@ -52,6 +56,8 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
 
         await _media.PreloadAsync(_style);
         RenderScene(attachMedia: true);
+        // 网络占位符不阻塞启动，获取完成后刷新一次文本
+        _ = RefreshRemotePlaceholdersAsync();
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _timer.Tick += (_, _) => RefreshProgress();
@@ -79,7 +85,14 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
     {
         var status = SplashService.SplashStatus;
         var percent = Math.Clamp((int)Math.Round(SplashService.CurrentProgress), 0, 100);
-        if (status == _lastStatus && percent == _lastPercent)
+        var now = DateTime.Now;
+        var timeChanged = (now - _lastPlaceholderTick).TotalSeconds >= 1;
+        if (timeChanged)
+        {
+            _lastPlaceholderTick = now;
+        }
+
+        if (status == _lastStatus && percent == _lastPercent && !timeChanged)
         {
             return;
         }
@@ -109,7 +122,23 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         previous?.Dispose();
     }
 
-    private static IReadOnlyDictionary<string, string?> BuildPlaceholders(string? status, int percent)
+    private async Task RefreshRemotePlaceholdersAsync()
+    {
+        await _remotePlaceholders.RefreshAsync(_style);
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            if (_scene == null)
+            {
+                return;
+            }
+
+            var status = SplashService.SplashStatus;
+            var percent = Math.Clamp((int)Math.Round(SplashService.CurrentProgress), 0, 100);
+            _scene.Update(percent / 100.0, BuildPlaceholders(status, percent));
+        });
+    }
+
+    private IReadOnlyDictionary<string, string?> BuildPlaceholders(string? status, int percent)
     {
         var values = new Dictionary<string, string?>
         {
@@ -119,6 +148,11 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
             ["CodeName"] = AppBase.AppCodeName
         };
         CustomSplashTextFormatter.AddRuntimePlaceholders(values, DateTime.Now);
+        foreach (var pair in _remotePlaceholders.Values)
+        {
+            values[pair.Key] = pair.Value;
+        }
+
         return values;
     }
 

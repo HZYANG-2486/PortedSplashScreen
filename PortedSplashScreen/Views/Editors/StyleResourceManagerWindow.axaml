@@ -1,0 +1,52 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        mc:Ignorable="d"
+        x:Class="PortedSplashScreen.Views.Editors.StyleResourceManagerWindow"
+        Title="样式资源管理"
+        Width="860" Height="620" MinWidth="700" MinHeight="480"
+        WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="Auto,*,Auto,Auto" Margin="16">
+        <StackPanel Grid.Row="0" Spacing="4" Margin="0,0,0,10">
+            <TextBlock Text="样式资源管理" FontSize="18" FontWeight="SemiBold" />
+            <TextBlock x:Name="HintText" FontSize="12" Foreground="#FF9A9A9A"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <Border Grid.Row="1" Background="#0F808080" CornerRadius="6" Padding="6">
+            <ListBox x:Name="ResourceList" Background="Transparent">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="*,110,90,90" Margin="4,3">
+                            <StackPanel Spacing="1">
+                                <TextBlock Text="{Binding DisplayName}" FontSize="13"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding Reference}" FontSize="10"
+                                           Foreground="#FF9A9A9A"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="1" Text="{Binding UsageText}" FontSize="11"
+                                       Foreground="#FFB0B0B0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="2" Text="{Binding StateText}" FontSize="11"
+                                       Foreground="#FFB0B0B0" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="3" Text="{Binding SizeText}" FontSize="11"
+                                       Foreground="#FF9A9A9A" VerticalAlignment="Center" />
+                        </Grid>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+        </Border>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8" Margin="0,10,0,0">
+            <Button Content="刷新" Click="OnRefreshClick" />
+            <Button Content="加入资源列表" Click="OnUseAssetClick" />
+            <Button Content="移除引用" Click="OnRemoveReferenceClick" />
+            <Button Content="删除文件" Click="OnDeleteFileClick" />
+            <Button Content="清理未使用" Click="OnCleanupClick" />
+            <Button Content="关闭" Click="OnCloseClick" />
+        </StackPanel>
+        <TextBlock Grid.Row="3" x:Name="StatusText" Margin="0,8,0,0" FontSize="12"
+                   Foreground="#FF9A9A9A" TextWrapping="Wrap" />
+    </Grid>
+</Window>

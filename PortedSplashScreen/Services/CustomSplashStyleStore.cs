@@ -501,6 +501,58 @@ public static class CustomSplashStyleStore
         return removed;
     }
 
+    /// <summary>
+    /// 把样式中的资源引用解析为本地路径。远程地址或空引用返回 false。
+    /// </summary>
+    public static bool TryResolveResourcePath(string? reference, out string? path)
+    {
+        path = null;
+        if (string.IsNullOrWhiteSpace(reference) ||
+            reference.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            reference.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            path = Path.IsPathRooted(reference)
+                ? reference
+                : Path.Combine(GetDirectory(), reference);
+            return File.Exists(path);
+        }
+        catch (Exception)
+        {
+            path = null;
+            return false;
+        }
+    }
+
+    /// <summary>判断路径是否位于当前样式的旧资源目录中。</summary>
+    public static bool IsManagedAsset(string? fileName, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return false;
+        }
+
+        var directory = GetStyleAssetDirectory(fileName);
+        if (directory == null)
+        {
+            return false;
+        }
+
+        try
+        {
+            var root = Path.GetFullPath(directory) + Path.DirectorySeparatorChar;
+            return Path.GetFullPath(path).StartsWith(root, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     /// <summary>样式对应的资源目录：<c>Styles/&lt;样式名&gt;-assets</c>。</summary>
     public static string? GetStyleAssetDirectory(string? fileName)
     {

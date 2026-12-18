@@ -197,6 +197,7 @@ public static class CustomSplashStyleSerializer
         }
 
         if (element.Kind.Equals(CustomSplashElement.KindImage, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrWhiteSpace(element.ImageKey) &&
             !images.Contains(element.ImageKey, StringComparer.Ordinal))
         {
             return $"图片元素引用了不存在的图片：{element.ImageKey}。";

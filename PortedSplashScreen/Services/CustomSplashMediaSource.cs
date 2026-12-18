@@ -52,6 +52,41 @@ public sealed class CustomSplashMediaSource : IDisposable
     }
 
     /// <summary>
+    /// 同步预加载本地静态图片，保证启动窗口第一次绘制就能显示本地图片；
+    /// 远程资源与视频/GIF 仍由 <see cref="PreloadAsync"/> 异步处理。
+    /// </summary>
+    public void PreloadLocal(CustomSplashStyle style)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        foreach (var key in CollectKeys(style).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (_paths.ContainsKey(key))
+            {
+                continue;
+            }
+
+            var path = StyleImageLoader.ResolveLocalPath(key);
+            _paths[key] = path;
+            if (path == null)
+            {
+                _images[key] = null;
+                continue;
+            }
+
+            if (StyleMedia.IsAnimatedImageCandidate(path) || FfmpegProvider.IsVideoFile(path))
+            {
+                continue;
+            }
+
+            _images[key] = TryLoadBitmap(path);
+        }
+    }
+
+    /// <summary>
     /// 预加载样式引用的资源。返回是否解析到了新内容，便于调用方在加载完成后重建一次场景。
     /// </summary>
     public async Task<bool> PreloadAsync(CustomSplashStyle style,

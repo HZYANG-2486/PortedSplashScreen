@@ -119,25 +119,26 @@ public partial class Settings : ObservableObject
     [ObservableProperty] private string _ffmpegPath = "";
 
     /// <summary>
-    /// 启动画面的实现方式：
-    /// 0 内嵌播放（默认）；1 渲染线程继续播放（实验）；2 原生窗口媒体播放（实验，仅 Windows/Photoshop）；
-    /// 3 整个启动画面原生绘制（实验，当前仅对支持的区域生效，其余自动回退）。
+    /// 视频/动画的播放方式：
+    /// 0 内嵌播放（默认）；1 后台渲染线程继续播放（适合大图、视频）。
+    /// Photoshop 内置样式在 Windows 上会自动优先使用原生窗口媒体播放。
     /// </summary>
     [ObservableProperty] private int _splashRenderingMode = 0;
 
-    /// <summary>
-    /// 实验性：像素由后台线程写入，并借助一个不可见动画让渲染线程持续重绘。
-    /// 由 <see cref="SplashRenderingMode"/> 派生，便于沿用旧代码。
-    /// </summary>
-    [JsonIgnore]
-    public bool UseRenderThreadPlayback => SplashRenderingMode is 1 or 3;
+    partial void OnSplashRenderingModeChanged(int value)
+    {
+        if (value is < 0 or > 1)
+        {
+            SplashRenderingMode = value > 1 ? 1 : 0;
+        }
+    }
 
     /// <summary>
-    /// 实验性：用独立线程上的原生子窗口绘制视频。
+    /// 是否让视频/动图在后台渲染线程解码与写入像素。
     /// 由 <see cref="SplashRenderingMode"/> 派生，便于沿用旧代码。
     /// </summary>
     [JsonIgnore]
-    public bool UseNativeWindowPlayback => SplashRenderingMode is 2 or 3;
+    public bool UseRenderThreadPlayback => SplashRenderingMode == 1;
 }
 
 /// <summary>
