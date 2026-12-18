@@ -341,13 +341,13 @@
             </TextBlock>
 
             <controls:SettingsExpander Header="视频/动画播放方式"
-                                       Description="内嵌播放（默认）最稳定；后台渲染线程会在启动阶段 UI 线程繁忙时继续播放视频/动图，适合大图与视频。Photoshop 内置样式在 Windows 上自动优先使用原生窗口媒体播放，失败时回退内嵌。"
+                                       Description="内嵌播放由 Avalonia 界面绘制，所有平台可用；原生窗口播放由独立子窗口绘制，不经过界面渲染管线，界面线程繁忙时画面仍持续刷新，仅 Windows 可用（其他平台该选项不可选）。自定义样式内的媒体元素始终使用内嵌播放。"
                                        IconSource="{ci:FluentIconSource &#xE890;}">
                 <controls:SettingsExpander.Footer>
                     <ComboBox x:Name="RenderingModeBox" MinWidth="260"
                               SelectedIndex="{Binding Plugin.Settings.SplashRenderingMode}">
-                        <ComboBoxItem Content="内嵌播放（默认）" />
-                        <ComboBoxItem Content="后台渲染线程（适合大图/视频）" />
+                        <ComboBoxItem x:Name="EmbeddedPlaybackItem" Content="内嵌播放（默认，所有平台）" />
+                        <ComboBoxItem x:Name="NativePlaybackItem" Content="原生窗口播放（仅 Windows）" />
                     </ComboBox>
                 </controls:SettingsExpander.Footer>
             </controls:SettingsExpander>

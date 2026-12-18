@@ -12,15 +12,13 @@ namespace PortedSplashScreen.Services;
 public sealed class CustomSplashMediaSource : IDisposable
 {
     private readonly Func<string?> _ffmpegPath;
-    private readonly Func<bool> _useRenderThread;
     private readonly Dictionary<string, string?> _paths = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Bitmap?> _images = new(StringComparer.OrdinalIgnoreCase);
     private bool _disposed;
 
-    public CustomSplashMediaSource(Func<string?> ffmpegPath, Func<bool> useRenderThread)
+    public CustomSplashMediaSource(Func<string?> ffmpegPath)
     {
         _ffmpegPath = ffmpegPath;
-        _useRenderThread = useRenderThread;
     }
 
     /// <summary>收集样式引用的全部图片/媒体键。</summary>
@@ -167,8 +165,7 @@ public sealed class CustomSplashMediaSource : IDisposable
             }
 
             return VideoSplashPlayer.TryCreate(target, path, ffmpeg,
-                Math.Max(1, (int)Math.Round(width)), Math.Max(1, (int)Math.Round(height)),
-                _useRenderThread());
+                Math.Max(1, (int)Math.Round(width)), Math.Max(1, (int)Math.Round(height)));
         }
 
         if (!StyleMedia.IsAnimatedImageCandidate(path))
@@ -176,7 +173,7 @@ public sealed class CustomSplashMediaSource : IDisposable
             return null;
         }
 
-        var player = AnimatedImagePlayer.TryCreate(target, path, _useRenderThread());
+        var player = AnimatedImagePlayer.TryCreate(target, path);
         if (player != null)
         {
             return player;

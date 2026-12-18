@@ -51,6 +51,13 @@ public partial class SplashSettingsPage : SettingsPageBase
         InitializeComponent();
         AsBackgroundModeBox.SelectionChanged += OnAsBackgroundModeChanged;
         PsBackgroundModeBox.SelectionChanged += OnPsBackgroundModeChanged;
+        // 原生窗口播放只有 Windows 可用，其余平台置灰并回退到内嵌播放
+        var nativePlaybackAvailable = OperatingSystem.IsWindows();
+        NativePlaybackItem.IsEnabled = nativePlaybackAvailable;
+        if (!nativePlaybackAvailable && Plugin.Settings.SplashRenderingMode != 0)
+        {
+            Plugin.Settings.SplashRenderingMode = 0;
+        }
         CornerRadiusExpander.IsVisible =
             SplashStyleDefaults.HasRoundedCorners(Plugin.Settings.SplashKind);
         SyncBackgroundModeBoxes();
@@ -62,9 +69,7 @@ public partial class SplashSettingsPage : SettingsPageBase
         SyncCornerRadiusBox();
         CornerRadiusBox.ValueChanged += OnCornerRadiusValueChanged;
         StyleBox.SelectionChanged += OnStyleSelectionChanged;
-        _previewMedia = new CustomSplashMediaSource(
-            () => Plugin.Settings.FfmpegPath,
-            () => Plugin.Settings.UseRenderThreadPlayback);
+        _previewMedia = new CustomSplashMediaSource(() => Plugin.Settings.FfmpegPath);
         _previewTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
         _previewTimer.Tick += OnPreviewTimerTick;
         RefreshStyleList();
@@ -259,9 +264,14 @@ public partial class SplashSettingsPage : SettingsPageBase
 
         // 预览窗口不会真正“打开”启动画面，需要提前结束对原生窗口的等待，
         // 让视频/GIF 回退到内嵌播放器，否则预览里看不到动态内容。
-        if (splash is AdobePhotoshopSplashScreen photoshopSplash)
+        switch (splash)
         {
-            photoshopSplash.PreparePreview();
+            case AdobePhotoshopSplashScreen photoshopSplash:
+                photoshopSplash.PreparePreview();
+                break;
+            case AndroidStudioSplashScreen androidStudioSplash:
+                androidStudioSplash.PreparePreview();
+                break;
         }
 
         splash.Content = null;

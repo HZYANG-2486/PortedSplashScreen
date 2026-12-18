@@ -185,8 +185,7 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
             return StartAnimated(path);
         }
 
-        var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path,
-            Plugin.Instance?.Settings.UseRenderThreadPlayback == true);
+        var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path);
         if (player != null)
         {
             _imagePlayer = player;
@@ -220,8 +219,7 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
             }
         }
 
-        var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path,
-            Plugin.Instance?.Settings.UseRenderThreadPlayback == true);
+        var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path);
         if (player != null)
         {
             _imagePlayer = player;
@@ -240,7 +238,10 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
         }
     }
 
-    private bool UseNativePlayback => OperatingSystem.IsWindows();
+    /// <summary>
+    /// 是否使用原生窗口播放媒体。由设置决定，且仅 Windows 平台可用。
+    /// </summary>
+    private bool UseNativePlayback => Plugin.Instance?.Settings.UseNativeWindowPlayback == true;
 
     /// <summary>
     /// 播放视频：优先尝试原生子窗口（不依赖 UI 线程），失败时回退到 Avalonia 内嵌播放。
@@ -265,8 +266,7 @@ public partial class AdobePhotoshopSplashScreen : SplashWindowBase
         }
 
         // Photoshop 的右侧插图区约为 480×560
-        _videoPlayer = VideoSplashPlayer.TryCreate(SplashImageControl, path, ffmpeg, 480, 560,
-            settings?.UseRenderThreadPlayback == true);
+        _videoPlayer = VideoSplashPlayer.TryCreate(SplashImageControl, path, ffmpeg, 480, 560);
         return _videoPlayer != null;
     }
 

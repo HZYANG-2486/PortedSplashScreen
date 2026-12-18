@@ -26,6 +26,10 @@ public partial class AndroidStudioSplashScreen : SplashWindowBase
     private IDisposable? _splashStatusObserver;
     private AnimatedImagePlayer? _imagePlayer;
     private VideoSplashPlayer? _videoPlayer;
+    private NativeVideoOverlay? _nativeOverlay;
+    private string? _pendingNativeVideoPath;
+    private string? _pendingNativeAnimatedPath;
+    private bool _opened;
 
     private bool _canClose = false;
     private bool _assetsReleased;
@@ -40,8 +44,56 @@ public partial class AndroidStudioSplashScreen : SplashWindowBase
         SplashBackgroundBorder.CornerRadius = new CornerRadius(cornerRadius);
         SplashCornerClip.Attach(SplashBackgroundBorder, cornerRadius);
         Loaded += OnLoaded;
+        Opened += (_, _) => OnOpened();
         Closed += (_, _) => ReleaseSplashAssets();
         _ = LoadSplashImageAsync();
+    }
+
+    /// <summary>
+    /// 原生播放窗口需要等启动画面定位完成后再创建，否则子窗口会落在错误的位置。
+    /// </summary>
+    private void OnOpened()
+    {
+        _opened = true;
+        if (_pendingNativeAnimatedPath is { } animatedPath)
+        {
+            _pendingNativeAnimatedPath = null;
+            StartAnimated(animatedPath);
+            return;
+        }
+
+        if (_pendingNativeVideoPath is not { } path)
+        {
+            return;
+        }
+
+        _pendingNativeVideoPath = null;
+        StartVideo(path);
+    }
+
+    /// <summary>
+    /// 设置页预览时启动画面本身不会显示，需要手动跳过“等待窗口打开”的阶段，
+    /// 让媒体直接回退到内嵌播放，避免预览里只有静态首帧或空白。
+    /// </summary>
+    internal void PreparePreview()
+    {
+        if (_opened)
+        {
+            return;
+        }
+
+        _opened = true;
+        if (_pendingNativeAnimatedPath is { } animatedPath)
+        {
+            _pendingNativeAnimatedPath = null;
+            StartAnimated(animatedPath);
+        }
+
+        if (_pendingNativeVideoPath is { } path)
+        {
+            _pendingNativeVideoPath = null;
+            StartVideo(path);
+        }
     }
 
     /// <summary>
@@ -50,6 +102,10 @@ public partial class AndroidStudioSplashScreen : SplashWindowBase
     internal void ReleaseSplashAssets()
     {
         _assetsReleased = true;
+        _pendingNativeVideoPath = null;
+        _pendingNativeAnimatedPath = null;
+        _nativeOverlay?.Dispose();
+        _nativeOverlay = null;
         _imagePlayer?.Dispose();
         _imagePlayer = null;
         _videoPlayer?.Dispose();
@@ -139,6 +195,10 @@ public partial class AndroidStudioSplashScreen : SplashWindowBase
         _imagePlayer = null;
         _videoPlayer?.Dispose();
         _videoPlayer = null;
+        _nativeOverlay?.Dispose();
+        _nativeOverlay = null;
+        _pendingNativeVideoPath = null;
+        _pendingNativeAnimatedPath = null;
 
         if (!File.Exists(path))
         {
@@ -147,20 +207,28 @@ public partial class AndroidStudioSplashScreen : SplashWindowBase
 
         if (FfmpegProvider.IsVideoFile(path))
         {
-            var ffmpeg = FfmpegProvider.Resolve(Plugin.Settings.FfmpegPath);
-            if (ffmpeg == null)
+            // 原生窗口要等启动画面打开、完成定位后才能创建
+            if (!_opened && UseNativePlayback)
             {
-                return false;
+                _pendingNativeVideoPath = path;
+                return true;
             }
 
-            // 窗口为 640×400，解码尺寸与显示区域一致
-            _videoPlayer = VideoSplashPlayer.TryCreate(SplashImageControl, path, ffmpeg, 640, 400,
-                Plugin.Settings.UseRenderThreadPlayback);
-            return _videoPlayer != null;
+            return StartVideo(path);
         }
 
-        var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path,
-            Plugin.Settings.UseRenderThreadPlayback);
+        if (StyleMedia.IsAnimatedImageCandidate(path))
+        {
+            if (!_opened && UseNativePlayback)
+            {
+                _pendingNativeAnimatedPath = path;
+                return true;
+            }
+
+            return StartAnimated(path);
+        }
+
+        var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path);
         if (player != null)
         {
             _imagePlayer = player;
@@ -177,6 +245,71 @@ public partial class AndroidStudioSplashScreen : SplashWindowBase
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// 当前设置是否使用原生窗口播放媒体（仅 Windows 有效）。
+    /// </summary>
+    private bool UseNativePlayback => Plugin.Settings.UseNativeWindowPlayback;
+
+    /// <summary>
+    /// 播放 GIF / 动态 WebP：原生窗口优先，失败时回退到 Avalonia 内嵌播放。
+    /// </summary>
+    private bool StartAnimated(string path)
+    {
+        if (UseNativePlayback)
+        {
+            _nativeOverlay = NativeVideoOverlayHost.TryCreateAnimated(this, SplashImageControl,
+                path, SplashBackgroundBorder.CornerRadius.TopLeft);
+            if (_nativeOverlay != null)
+            {
+                return true;
+            }
+        }
+
+        var player = AnimatedImagePlayer.TryCreate(SplashImageControl, path);
+        if (player != null)
+        {
+            _imagePlayer = player;
+            return true;
+        }
+
+        try
+        {
+            using var stream = File.OpenRead(path);
+            SplashImageControl.Source = new Bitmap(stream);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 播放视频：原生窗口优先，失败时回退到 Avalonia 内嵌播放。
+    /// </summary>
+    private bool StartVideo(string path)
+    {
+        var ffmpeg = FfmpegProvider.Resolve(Plugin.Settings.FfmpegPath);
+        if (ffmpeg == null)
+        {
+            return false;
+        }
+
+        if (UseNativePlayback)
+        {
+            _nativeOverlay = NativeVideoOverlayHost.TryCreate(this, SplashImageControl, path, ffmpeg,
+                SplashBackgroundBorder.CornerRadius.TopLeft);
+            if (_nativeOverlay != null)
+            {
+                return true;
+            }
+        }
+
+        // 窗口为 640×400，解码尺寸与显示区域一致
+        _videoPlayer = VideoSplashPlayer.TryCreate(SplashImageControl, path, ffmpeg, 640, 400);
+        return _videoPlayer != null;
     }
 
 

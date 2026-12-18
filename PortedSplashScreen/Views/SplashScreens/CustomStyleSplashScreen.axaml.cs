@@ -32,9 +32,7 @@ public partial class CustomStyleSplashScreen : SplashWindowBase
         SplashService = splashService;
         _style = CustomSplashStyleStore.Load(Plugin.Instance?.Settings.CustomStyleFileName)
                  ?? CustomSplashStyleStore.CreateSample();
-        _media = new CustomSplashMediaSource(
-            () => Plugin.Instance?.Settings.FfmpegPath,
-            () => Plugin.Instance?.Settings.UseRenderThreadPlayback == true);
+        _media = new CustomSplashMediaSource(() => Plugin.Instance?.Settings.FfmpegPath);
 
         InitializeComponent();
 

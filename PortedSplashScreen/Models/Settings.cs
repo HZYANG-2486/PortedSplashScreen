@@ -119,9 +119,10 @@ public partial class Settings : ObservableObject
     [ObservableProperty] private string _ffmpegPath = "";
 
     /// <summary>
-    /// 视频/动画的播放方式：
-    /// 0 内嵌播放（默认）；1 后台渲染线程继续播放（适合大图、视频）。
-    /// Photoshop 内置样式在 Windows 上会自动优先使用原生窗口媒体播放。
+    /// 视频/动画的播放后端：
+    /// 0 内嵌播放（默认，所有平台）；1 原生窗口播放（仅 Windows，由独立子窗口绘制，
+    /// 不经过 Avalonia 渲染管线，界面线程繁忙时画面仍持续刷新）。
+    /// 非 Windows 平台上该值会被设置页重置为 0。
     /// </summary>
     [ObservableProperty] private int _splashRenderingMode = 0;
 
@@ -134,11 +135,11 @@ public partial class Settings : ObservableObject
     }
 
     /// <summary>
-    /// 是否让视频/动图在后台渲染线程解码与写入像素。
-    /// 由 <see cref="SplashRenderingMode"/> 派生，便于沿用旧代码。
+    /// 是否把视频/动图交给原生子窗口播放。
+    /// 由 <see cref="SplashRenderingMode"/> 派生；非 Windows 平台始终为 <see langword="false"/>。
     /// </summary>
     [JsonIgnore]
-    public bool UseRenderThreadPlayback => SplashRenderingMode == 1;
+    public bool UseNativeWindowPlayback => SplashRenderingMode == 1 && OperatingSystem.IsWindows();
 }
 
 /// <summary>
